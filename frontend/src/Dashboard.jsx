@@ -1,0 +1,541 @@
+
+import { useEffect, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowRight,
+  Bell,
+  CalendarDays,
+  CarFront,
+  Check,
+  ChevronRight,
+  CircleUserRound,
+  Clock3,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  Wrench,
+  X,
+  Pencil,
+} from 'lucide-react';
+import {
+  getVehicles,
+  createVehicle,
+  updateVehicle,
+  deleteVehicle,
+} from './services/api';
+import './Dashboard.css';
+
+const navigation = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'vehicles', label: 'My Vehicles', icon: CarFront },
+  { id: 'bookings', label: 'My Bookings', icon: CalendarDays },
+  { id: 'tracking', label: 'Service Tracking', icon: Clock3 },
+  { id: 'estimates', label: 'Estimates', icon: ShieldCheck },
+  { id: 'payments', label: 'Payments', icon: ArrowDownLeft },
+];
+
+const initialVehicle = {
+  make: '',
+  model: '',
+  year: '',
+  registration_number: '',
+  color: '',
+};
+
+function getErrorMessage(error) {
+  const data = error.response?.data;
+
+  if (!data) {
+    return 'Unable to connect to the server. Please try again.';
+  }
+
+  if (typeof data.detail === 'string') {
+    return data.detail;
+  }
+
+  return Object.entries(data)
+    .map(([field, value]) => {
+      const message = Array.isArray(value) ? value.join(' ') : String(value);
+      return `${field.replaceAll('_', ' ')}: ${message}`;
+    })
+    .join(' ');
+}
+
+function Dashboard({ customer, onLogout }) {
+  const [activePage, setActivePage] = useState('overview');
+  const [vehicles, setVehicles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingVehicle, setEditingVehicle] = useState(null);
+  const [vehicleForm, setVehicleForm] = useState(initialVehicle);
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+
+  const loadVehicles = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const data = await getVehicles();
+      setVehicles(Array.isArray(data) ? data : []);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadVehicles();
+  }, []);
+
+  const openAddVehicle = () => {
+    setEditingVehicle(null);
+    setVehicleForm(initialVehicle);
+    setError('');
+    setSuccess('');
+    setModalOpen(true);
+  };
+
+  const openEditVehicle = (vehicle) => {
+    setEditingVehicle(vehicle);
+    setVehicleForm({
+      make: vehicle.make,
+      model: vehicle.model,
+      year: String(vehicle.year),
+      registration_number: vehicle.registration_number,
+      color: vehicle.color || '',
+    });
+    setError('');
+    setSuccess('');
+    setModalOpen(true);
+  };
+
+  const updateForm = (event) => {
+    const { name, value } = event.target;
+
+    setVehicleForm((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  };
+
+  const handleVehicleSubmit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setSuccess('');
+
+    const payload = {
+      ...vehicleForm,
+      make: vehicleForm.make.trim(),
+      model: vehicleForm.model.trim(),
+      year: Number(vehicleForm.year),
+      registration_number: vehicleForm.registration_number.trim().toUpperCase(),
+      color: vehicleForm.color.trim(),
+    };
+
+    try {
+      if (editingVehicle) {
+        await updateVehicle(editingVehicle.id, payload);
+        setSuccess('Vehicle details updated successfully.');
+      } else {
+        await createVehicle(payload);
+        setSuccess('Your vehicle has been added successfully.');
+      }
+
+      setModalOpen(false);
+      setVehicleForm(initialVehicle);
+      setEditingVehicle(null);
+      await loadVehicles();
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteVehicle = async (vehicle) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to remove ${vehicle.make} ${vehicle.model} (${vehicle.registration_number})?`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setError('');
+    setSuccess('');
+
+    try {
+      await deleteVehicle(vehicle.id);
+      setVehicles((current) =>
+        current.filter((item) => item.id !== vehicle.id)
+      );
+      setSuccess('Vehicle removed successfully.');
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    }
+  };
+
+  const selectPage = (page) => {
+    setActivePage(page);
+    setMobileSidebar(false);
+    setError('');
+  };
+
+  const firstName = customer.full_name?.trim().split(' ')[0] || 'Customer';
+
+  const currentPage = navigation.find(
+    (item) => item.id === activePage
+  );
+
+  return (
+    <div className="dashboard-shell">
+      {mobileSidebar && (
+        <button
+          className="dashboard-sidebar-backdrop"
+          onClick={() => setMobileSidebar(false)}
+          aria-label="Close navigation"
+        />
+      )}
+
+      <aside className={`dashboard-sidebar ${mobileSidebar ? 'sidebar-open' : ''}`}>
+        <a href="#dashboard" className="dashboard-brand">
+          <span className="dashboard-brand-icon">
+            <CarFront size={27} />
+          </span>
+          <span>
+            AutoCare <strong>Connect</strong>
+            <small>CUSTOMER PORTAL</small>
+          </span>
+        </a>
+
+        <div className="sidebar-section-label">WORKSPACE</div>
+
+        <nav className="dashboard-navigation">
+          {navigation.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <button
+                key={item.id}
+                className={`dashboard-nav-item ${activePage === item.id ? 'selected' : ''}`}
+                onClick={() => selectPage(item.id)}
+              >
+                <Icon size={19} />
+                <span>{item.label}</span>
+                {activePage === item.id && <ChevronRight size={16} />}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <button
+            className={`dashboard-nav-item ${activePage === 'profile' ? 'selected' : ''}`}
+            onClick={() => selectPage('profile')}
+          >
+            <Settings size={19} />
+            <span>Profile & Settings</span>
+          </button>
+
+          <div className="sidebar-help">
+            <ShieldCheck size={21} />
+            <strong>Your vehicle, our care.</strong>
+            <span>Manage your vehicle services in one place.</span>
+          </div>
+
+          <button className="dashboard-logout" onClick={onLogout}>
+            <LogOut size={18} />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      <main className="dashboard-main">
+        <header className="dashboard-topbar">
+          <button
+            className="dashboard-mobile-toggle"
+            onClick={() => setMobileSidebar(true)}
+            aria-label="Open navigation"
+          >
+            <Menu size={22} />
+          </button>
+
+          <div className="dashboard-breadcrumb">
+            Customer Portal <ChevronRight size={15} /> {currentPage?.label || 'Overview'}
+          </div>
+
+          <div className="dashboard-topbar-right">
+            <button className="dashboard-notification" aria-label="Notifications">
+              <Bell size={19} />
+            </button>
+            <div className="dashboard-user">
+              <span className="dashboard-avatar">
+                {firstName.charAt(0).toUpperCase()}
+              </span>
+              <div>
+                <strong>{customer.full_name}</strong>
+                <span>Customer</span>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <div className="dashboard-content">
+          {activePage === 'overview' && (
+            <>
+              <div className="dashboard-welcome">
+                <div>
+                  <span className="dashboard-eyebrow">YOUR AUTOCARE SPACE</span>
+                  <h1>Welcome back, {firstName}.</h1>
+                  <p>Here's an overview of your vehicle care activity.</p>
+                </div>
+                <button className="dashboard-primary-button" onClick={openAddVehicle}>
+                  <Plus size={18} />
+                  Add Vehicle
+                </button>
+              </div>
+
+              <div className="dashboard-stat-grid">
+                <article className="dashboard-stat-card">
+                  <span className="stat-icon orange"><CarFront size={22} /></span>
+                  <span className="stat-label">My Vehicles</span>
+                  <strong>{vehicles.length}</strong>
+                  <small>Registered vehicles</small>
+                </article>
+
+                <article className="dashboard-stat-card">
+                  <span className="stat-icon navy"><CalendarDays size={22} /></span>
+                  <span className="stat-label">My Bookings</span>
+                  <strong>0</strong>
+                  <small>Service requests</small>
+                </article>
+
+                <article className="dashboard-stat-card">
+                  <span className="stat-icon green"><Wrench size={22} /></span>
+                  <span className="stat-label">Active Services</span>
+                  <strong>0</strong>
+                  <small>Vehicles in workshop</small>
+                </article>
+
+                <article className="dashboard-stat-card">
+                  <span className="stat-icon purple"><ShieldCheck size={22} /></span>
+                  <span className="stat-label">Pending Estimates</span>
+                  <strong>0</strong>
+                  <small>Awaiting your review</small>
+                </article>
+              </div>
+
+              <section className="dashboard-panel">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2>Your Vehicles</h2>
+                    <p>Vehicles registered under your account.</p>
+                  </div>
+                  <button className="dashboard-text-button" onClick={() => selectPage('vehicles')}>
+                    View all <ArrowRight size={16} />
+                  </button>
+                </div>
+
+                {loading ? (
+                  <div className="dashboard-empty">Loading your vehicles...</div>
+                ) : vehicles.length === 0 ? (
+                  <div className="dashboard-empty">
+                    <CarFront size={34} />
+                    <strong>No vehicles registered yet</strong>
+                    <span>Add your first vehicle to get started with service bookings.</span>
+                    <button className="dashboard-primary-button" onClick={openAddVehicle}>
+                      <Plus size={17} /> Add your first vehicle
+                    </button>
+                  </div>
+                ) : (
+                  <div className="dashboard-vehicle-list">
+                    {vehicles.slice(0, 3).map((vehicle) => (
+                      <article className="dashboard-vehicle-row" key={vehicle.id}>
+                        <span className="vehicle-row-icon"><CarFront size={24} /></span>
+                        <div className="vehicle-row-details">
+                          <strong>{vehicle.make} {vehicle.model}</strong>
+                          <span>{vehicle.registration_number} · {vehicle.year}</span>
+                        </div>
+                        <span className="vehicle-row-color">{vehicle.color || 'Color not specified'}</span>
+                        <button
+                          className="vehicle-row-action"
+                          onClick={() => openEditVehicle(vehicle)}
+                          aria-label={`Edit ${vehicle.registration_number}`}
+                        >
+                          <Pencil size={17} />
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="dashboard-panel dashboard-next-panel">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2>Get started</h2>
+                    <p>Your next steps with AutoCare Connect.</p>
+                  </div>
+                </div>
+                <div className="dashboard-quick-actions">
+                  <button onClick={() => selectPage('vehicles')}>
+                    <CarFront size={21} />
+                    <span><strong>Manage vehicles</strong><small>Add or update your vehicles</small></span>
+                    <ArrowRight size={17} />
+                  </button>
+                  <button onClick={() => selectPage('bookings')}>
+                    <CalendarDays size={21} />
+                    <span><strong>Book a service</strong><small>Service booking will be available in the next phase</small></span>
+                    <ArrowRight size={17} />
+                  </button>
+                </div>
+              </section>
+            </>
+          )}
+
+          {activePage === 'vehicles' && (
+            <>
+              <div className="dashboard-welcome">
+                <div>
+                  <span className="dashboard-eyebrow">VEHICLE MANAGEMENT</span>
+                  <h1>My Vehicles</h1>
+                  <p>Keep your vehicle information up to date.</p>
+                </div>
+                <button className="dashboard-primary-button" onClick={openAddVehicle}>
+                  <Plus size={18} /> Add Vehicle
+                </button>
+              </div>
+
+              {success && <div className="dashboard-alert success"><Check size={17} />{success}</div>}
+              {error && <div className="dashboard-alert error">{error}</div>}
+
+              {loading ? (
+                <div className="dashboard-panel dashboard-empty">Loading your vehicles...</div>
+              ) : vehicles.length === 0 ? (
+                <section className="dashboard-panel dashboard-empty">
+                  <CarFront size={42} />
+                  <strong>Your garage is empty</strong>
+                  <span>Add a vehicle to start managing your service history and bookings.</span>
+                  <button className="dashboard-primary-button" onClick={openAddVehicle}>
+                    <Plus size={17} /> Add your first vehicle
+                  </button>
+                </section>
+              ) : (
+                <div className="dashboard-vehicle-grid">
+                  {vehicles.map((vehicle) => (
+                    <article className="dashboard-vehicle-card" key={vehicle.id}>
+                      <div className="vehicle-card-top">
+                        <span className="vehicle-card-icon"><CarFront size={29} /></span>
+                        <span className="vehicle-card-year">{vehicle.year}</span>
+                      </div>
+                      <h2>{vehicle.make} {vehicle.model}</h2>
+                      <span className="vehicle-card-registration">{vehicle.registration_number}</span>
+                      <div className="vehicle-card-meta">
+                        <span>Color</span>
+                        <strong>{vehicle.color || 'Not specified'}</strong>
+                      </div>
+                      <div className="vehicle-card-actions">
+                        <button onClick={() => openEditVehicle(vehicle)}>
+                          <Pencil size={16} /> Edit
+                        </button>
+                        <button
+                          className="delete-vehicle-button"
+                          onClick={() => handleDeleteVehicle(vehicle)}
+                        >
+                          <Trash2 size={16} /> Remove
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {activePage !== 'overview' && activePage !== 'vehicles' && (
+            <section className="dashboard-coming-soon">
+              <span className="coming-soon-icon">
+                {currentPage?.icon && <currentPage.icon size={31} />}
+              </span>
+              <span className="dashboard-eyebrow">COMING IN THE NEXT IMPLEMENTATION PHASE</span>
+              <h1>{currentPage?.label || 'Profile & Settings'}</h1>
+              <p>
+                This section is part of the AutoCare Connect customer portal.
+                Its functionality will be connected as we implement the booking,
+                workshop, estimates and payment modules.
+              </p>
+              <button className="dashboard-secondary-button" onClick={() => selectPage('overview')}>
+                Return to overview <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+        </div>
+      </main>
+
+      {modalOpen && (
+        <div className="vehicle-modal-backdrop" onMouseDown={() => setModalOpen(false)}>
+          <section className="vehicle-modal" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="vehicle-modal-heading">
+              <div>
+                <span className="dashboard-eyebrow">YOUR GARAGE</span>
+                <h2>{editingVehicle ? 'Update vehicle' : 'Add a vehicle'}</h2>
+                <p>Enter the details of your vehicle below.</p>
+              </div>
+              <button onClick={() => setModalOpen(false)} aria-label="Close form">
+                <X size={21} />
+              </button>
+            </div>
+
+            <form className="vehicle-form" onSubmit={handleVehicleSubmit}>
+              <div className="vehicle-form-grid">
+                <label>
+                  Make
+                  <input name="make" value={vehicleForm.make} onChange={updateForm} placeholder="e.g. Toyota" required />
+                </label>
+                <label>
+                  Model
+                  <input name="model" value={vehicleForm.model} onChange={updateForm} placeholder="e.g. Axio" required />
+                </label>
+                <label>
+                  Manufacturing year
+                  <input name="year" type="number" min="1900" max={new Date().getFullYear() + 1} value={vehicleForm.year} onChange={updateForm} placeholder="e.g. 2018" required />
+                </label>
+                <label>
+                  Registration number
+                  <input name="registration_number" value={vehicleForm.registration_number} onChange={updateForm} placeholder="e.g. KCA 123A" required />
+                </label>
+                <label className="vehicle-form-full">
+                  Color
+                  <input name="color" value={vehicleForm.color} onChange={updateForm} placeholder="e.g. Silver" />
+                </label>
+              </div>
+
+              {error && <div className="dashboard-alert error">{error}</div>}
+
+              <div className="vehicle-form-actions">
+                <button type="button" className="dashboard-secondary-button" onClick={() => setModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="dashboard-primary-button" disabled={saving}>
+                  {saving ? 'Saving...' : editingVehicle ? 'Save Changes' : 'Add Vehicle'}
+                  {!saving && <ArrowRight size={17} />}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default Dashboard;

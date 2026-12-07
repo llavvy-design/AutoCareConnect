@@ -24,6 +24,7 @@ import {
   getCurrentCustomer,
   logoutCustomer,
 } from './services/api';
+import Dashboard from './Dashboard.jsx';
 import './App.css';
 
 const services = [
@@ -93,7 +94,10 @@ function getErrorMessage(error) {
   const messages = Object.entries(data)
     .map(([field, value]) => {
       const readableField = field.replaceAll('_', ' ');
-      const readableValue = Array.isArray(value) ? value.join(' ') : String(value);
+      const readableValue = Array.isArray(value)
+        ? value.join(' ')
+        : String(value);
+
       return `${readableField}: ${readableValue}`;
     })
     .join(' ');
@@ -115,6 +119,7 @@ function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
+
   const [authData, setAuthData] = useState({
     full_name: '',
     email: '',
@@ -163,6 +168,7 @@ function App() {
         })
         .catch(() => {
           logoutCustomer();
+
           if (active) {
             setCustomer(null);
           }
@@ -198,31 +204,38 @@ function App() {
   const handleBooking = (event) => {
     event.preventDefault();
 
-    if (!booking.service || !booking.date || !booking.registration.trim()) {
+    if (
+      !booking.service ||
+      !booking.date ||
+      !booking.registration.trim()
+    ) {
       window.alert('Please complete all booking details.');
       return;
     }
 
     if (!customer) {
-      setAuthData((current) => ({
-        ...current,
+      setAuthData({
         full_name: '',
         email: '',
         phone_number: '',
         password: '',
         password_confirm: '',
-      }));
+      });
+
       setAuthPanel('register');
       return;
     }
 
-    window.alert('Your account is ready. Booking submission will be connected in the booking implementation phase.');
+    window.alert(
+      'Your account is ready. Booking submission will be connected in the booking implementation phase.'
+    );
   };
 
   const openAuth = (type) => {
     setAuthPanel(type);
     setAuthError('');
     setAuthSuccess('');
+
     setAuthData({
       full_name: '',
       email: '',
@@ -230,11 +243,13 @@ function App() {
       password: '',
       password_confirm: '',
     });
+
     setMobileMenu(false);
   };
 
   const handleAuthSubmit = async (event) => {
     event.preventDefault();
+
     setAuthError('');
     setAuthSuccess('');
     setAuthLoading(true);
@@ -268,6 +283,7 @@ function App() {
       }
 
       setCustomer(response.customer);
+
       setAuthData({
         full_name: '',
         email: '',
@@ -275,6 +291,7 @@ function App() {
         password: '',
         password_confirm: '',
       });
+
       setAuthPanel(null);
     } catch (error) {
       setAuthError(getErrorMessage(error));
@@ -290,6 +307,15 @@ function App() {
     setAuthSuccess('You have been signed out.');
   };
 
+  if (customer) {
+    return (
+      <Dashboard
+        customer={customer}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   return (
     <main className="app-shell">
       <header className="site-header">
@@ -303,7 +329,9 @@ function App() {
             <span className="brand-name">
               AutoCare <span>Connect</span>
             </span>
-            <span className="brand-tagline">Book · Service · Track · Pay</span>
+            <span className="brand-tagline">
+              Book · Service · Track · Pay
+            </span>
           </div>
         </a>
 
@@ -317,8 +345,16 @@ function App() {
           {mobileMenu ? <X size={21} /> : <Menu size={21} />}
         </button>
 
-        <nav className={`main-navigation ${mobileMenu ? 'navigation-open' : ''}`}>
-          <a className="nav-link active" href="#home" onClick={() => setMobileMenu(false)}>
+        <nav
+          className={`main-navigation ${
+            mobileMenu ? 'navigation-open' : ''
+          }`}
+        >
+          <a
+            className="nav-link active"
+            href="#home"
+            onClick={() => setMobileMenu(false)}
+          >
             Home
           </a>
 
@@ -348,43 +384,47 @@ function App() {
             )}
           </div>
 
-          <a className="nav-link" href="#how-it-works" onClick={() => setMobileMenu(false)}>
+          <a
+            className="nav-link"
+            href="#how-it-works"
+            onClick={() => setMobileMenu(false)}
+          >
             How It Works
           </a>
 
-          <a className="nav-link" href="#about" onClick={() => setMobileMenu(false)}>
+          <a
+            className="nav-link"
+            href="#about"
+            onClick={() => setMobileMenu(false)}
+          >
             About Us
           </a>
 
-          <a className="nav-link" href="#contact" onClick={() => setMobileMenu(false)}>
+          <a
+            className="nav-link"
+            href="#contact"
+            onClick={() => setMobileMenu(false)}
+          >
             Contact
           </a>
         </nav>
 
         <div className="header-actions">
-          {customer ? (
-            <>
-              <span className="nav-link">
-                Hello, {customer.full_name}
-              </span>
-              <button className="login-button" onClick={handleLogout}>
-                <UserRound size={18} />
-                Logout
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="login-button" onClick={() => openAuth('login')}>
-                <UserRound size={18} />
-                Login
-              </button>
+          <button
+            className="login-button"
+            onClick={() => openAuth('login')}
+          >
+            <UserRound size={18} />
+            Login
+          </button>
 
-              <button className="register-button" onClick={() => openAuth('register')}>
-                <UserRoundPlus size={18} />
-                Create Account
-              </button>
-            </>
-          )}
+          <button
+            className="register-button"
+            onClick={() => openAuth('register')}
+          >
+            <UserRoundPlus size={18} />
+            Create Account
+          </button>
         </div>
       </header>
 
@@ -410,7 +450,10 @@ function App() {
           </p>
 
           <div className="hero-actions">
-            <button className="primary-cta" onClick={() => customer ? window.alert('Your account is ready. Booking submission will be connected in the booking implementation phase.') : openAuth('register')}>
+            <button
+              className="primary-cta"
+              onClick={() => openAuth('register')}
+            >
               <CalendarDays size={19} />
               Book a Service
             </button>
@@ -443,10 +486,18 @@ function App() {
                 required
               >
                 <option value="">Select Service</option>
-                <option value="General Maintenance">General Maintenance</option>
-                <option value="Engine Diagnostics">Engine Diagnostics</option>
-                <option value="Brake & Suspension">Brake & Suspension</option>
-                <option value="Electrical Repairs">Electrical Repairs</option>
+                <option value="General Maintenance">
+                  General Maintenance
+                </option>
+                <option value="Engine Diagnostics">
+                  Engine Diagnostics
+                </option>
+                <option value="Brake & Suspension">
+                  Brake & Suspension
+                </option>
+                <option value="Electrical Repairs">
+                  Electrical Repairs
+                </option>
                 <option value="Bodywork">Bodywork</option>
               </select>
               <ChevronDown size={17} className="field-chevron" />
@@ -517,7 +568,9 @@ function App() {
         <div className="services-intro">
           <span>WHAT WE DO</span>
           <h2>Our Services</h2>
-          <p>Thoughtful vehicle care, from routine maintenance to essential repairs.</p>
+          <p>
+            Thoughtful vehicle care, from routine maintenance to essential repairs.
+          </p>
         </div>
 
         <div className="service-preview-list">
@@ -525,7 +578,10 @@ function App() {
             const Icon = service.icon;
 
             return (
-              <article className="service-preview-item" key={service.name}>
+              <article
+                className="service-preview-item"
+                key={service.name}
+              >
                 <Icon size={22} />
                 <div>
                   <h3>{service.name}</h3>
@@ -539,7 +595,11 @@ function App() {
       </section>
 
       <section className="connection-indicator">
-        <span className={`connection-dot ${backend.connected ? 'online' : ''}`} />
+        <span
+          className={`connection-dot ${
+            backend.connected ? 'online' : ''
+          }`}
+        />
         {backend.loading
           ? 'Connecting to AutoCare Connect'
           : backend.connected
@@ -554,7 +614,10 @@ function App() {
       )}
 
       {authPanel && (
-        <div className="panel-backdrop" onMouseDown={() => setAuthPanel(null)}>
+        <div
+          className="panel-backdrop"
+          onMouseDown={() => setAuthPanel(null)}
+        >
           <aside
             className="auth-panel"
             onMouseDown={(event) => event.stopPropagation()}
@@ -579,7 +642,9 @@ function App() {
             <div className="auth-heading">
               <span>WELCOME TO AUTOCARE CONNECT</span>
               <h2>
-                {authPanel === 'login' ? 'Welcome back.' : "Let's get you started."}
+                {authPanel === 'login'
+                  ? 'Welcome back.'
+                  : "Let's get you started."}
               </h2>
               <p>
                 {authPanel === 'login'
@@ -640,7 +705,11 @@ function App() {
                   value={authData.password}
                   onChange={updateAuthData}
                   placeholder="Enter your password"
-                  autoComplete={authPanel === 'login' ? 'current-password' : 'new-password'}
+                  autoComplete={
+                    authPanel === 'login'
+                      ? 'current-password'
+                      : 'new-password'
+                  }
                   required
                 />
               </label>
@@ -666,12 +735,17 @@ function App() {
                 </p>
               )}
 
-              <button type="submit" className="auth-submit" disabled={authLoading}>
+              <button
+                type="submit"
+                className="auth-submit"
+                disabled={authLoading}
+              >
                 {authLoading
                   ? 'Please wait...'
                   : authPanel === 'login'
                     ? 'Sign In'
                     : 'Create My Account'}
+
                 {!authLoading && <ArrowRight size={18} />}
               </button>
             </form>
@@ -683,9 +757,13 @@ function App() {
 
               <button
                 onClick={() => {
-                  setAuthPanel(authPanel === 'login' ? 'register' : 'login');
+                  setAuthPanel(
+                    authPanel === 'login' ? 'register' : 'login'
+                  );
+
                   setAuthError('');
                   setAuthSuccess('');
+
                   setAuthData({
                     full_name: '',
                     email: '',
@@ -695,7 +773,9 @@ function App() {
                   });
                 }}
               >
-                {authPanel === 'login' ? 'Create account' : 'Sign in'}
+                {authPanel === 'login'
+                  ? 'Create account'
+                  : 'Sign in'}
               </button>
             </div>
 
