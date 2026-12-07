@@ -1,5 +1,6 @@
+
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 from django.http import JsonResponse
 
 
@@ -14,6 +15,7 @@ def api_home(request):
 
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('api/', api_home, name='api-home'),
+    path("admin/", admin.site.urls),
+    path("api/", api_home, name="api-home"),
+    path("api/accounts/", include("accounts.urls")),
 ]

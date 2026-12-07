@@ -1,17 +1,123 @@
 
 import axios from 'axios';
 
+const API_BASE_URL = 'http://127.0.0.1:8000/api/';
+
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api/',
+  baseURL: API_BASE_URL,
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+const saveTokens = (access, refresh) => {
+  if (typeof access === 'string' && access.length > 0) {
+    localStorage.setItem('accessToken', access);
+  }
+
+  if (typeof refresh === 'string' && refresh.length > 0) {
+    localStorage.setItem('refreshToken', refresh);
+  }
+};
+
+export const logoutCustomer = () => {
+  localStorage.removeItem('accessToken');
+  localStorage.removeItem('refreshToken');
+};
+
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('accessToken');
+
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+    const requestUrl = originalRequest?.url || '';
+
+    const isAuthenticationRequest =
+      requestUrl.includes('accounts/login/') ||
+      requestUrl.includes('accounts/register/') ||
+      requestUrl.includes('accounts/token/refresh/');
+
+    if (
+      error.response?.status !== 401 ||
+      !originalRequest ||
+      originalRequest._retry ||
+      isAuthenticationRequest
+    ) {
+      return Promise.reject(error);
+    }
+
+    const refreshToken = localStorage.getItem('refreshToken');
+
+    if (!refreshToken) {
+      logoutCustomer();
+      return Promise.reject(error);
+    }
+
+    originalRequest._retry = true;
+
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}accounts/token/refresh/`,
+        { refresh: refreshToken },
+        {
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      saveTokens(response.data.access, response.data.refresh);
+
+      originalRequest.headers.Authorization = `Bearer ${response.data.access}`;
+
+      return api(originalRequest);
+    } catch (refreshError) {
+      logoutCustomer();
+      return Promise.reject(refreshError);
+    }
+  }
+);
+
 export const checkBackendConnection = async () => {
   const response = await api.get('');
   return response.data;
+};
+
+export const registerCustomer = async (customerData) => {
+  const response = await api.post('accounts/register/', customerData);
+
+  saveTokens(
+    response.data.tokens.access,
+    response.data.tokens.refresh
+  );
+
+  return response.data;
+};
+
+export const loginCustomer = async (credentials) => {
+  const response = await api.post('accounts/login/', credentials);
+
+  saveTokens(
+    response.data.tokens.access,
+    response.data.tokens.refresh
+  );
+
+  return response.data;
+};
+
+export const getCurrentCustomer = async () => {
+  const response = await api.get('accounts/me/');
+  return response.data.customer;
 };
 
 export default api;

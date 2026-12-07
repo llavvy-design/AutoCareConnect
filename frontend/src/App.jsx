@@ -17,7 +17,13 @@ import {
   Gauge,
   CircleCheck,
 } from 'lucide-react';
-import { checkBackendConnection } from './services/api';
+import {
+  checkBackendConnection,
+  registerCustomer,
+  loginCustomer,
+  getCurrentCustomer,
+  logoutCustomer,
+} from './services/api';
 import './App.css';
 
 const services = [
@@ -65,6 +71,36 @@ const benefits = [
   },
 ];
 
+function getErrorMessage(error) {
+  const data = error.response?.data;
+
+  if (!data) {
+    return 'Unable to reach the server. Please check your connection and try again.';
+  }
+
+  if (typeof data.detail === 'string') {
+    return data.detail;
+  }
+
+  if (typeof data.error === 'string') {
+    return data.error;
+  }
+
+  if (typeof data === 'string') {
+    return data;
+  }
+
+  const messages = Object.entries(data)
+    .map(([field, value]) => {
+      const readableField = field.replaceAll('_', ' ');
+      const readableValue = Array.isArray(value) ? value.join(' ') : String(value);
+      return `${readableField}: ${readableValue}`;
+    })
+    .join(' ');
+
+  return messages || 'Something went wrong. Please try again.';
+}
+
 function App() {
   const [backend, setBackend] = useState({
     loading: true,
@@ -75,6 +111,18 @@ function App() {
   const [authPanel, setAuthPanel] = useState(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [serviceMenu, setServiceMenu] = useState(false);
+  const [customer, setCustomer] = useState(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
+  const [authData, setAuthData] = useState({
+    full_name: '',
+    email: '',
+    phone_number: '',
+    password: '',
+    password_confirm: '',
+  });
+
   const [booking, setBooking] = useState({
     service: '',
     date: '',
@@ -104,6 +152,23 @@ function App() {
         }
       });
 
+    const token = localStorage.getItem('accessToken');
+
+    if (token) {
+      getCurrentCustomer()
+        .then((data) => {
+          if (active) {
+            setCustomer(data);
+          }
+        })
+        .catch(() => {
+          logoutCustomer();
+          if (active) {
+            setCustomer(null);
+          }
+        });
+    }
+
     return () => {
       active = false;
     };
@@ -118,6 +183,18 @@ function App() {
     }));
   };
 
+  const updateAuthData = (event) => {
+    const { name, value } = event.target;
+
+    setAuthData((current) => ({
+      ...current,
+      [name]: value,
+    }));
+
+    setAuthError('');
+    setAuthSuccess('');
+  };
+
   const handleBooking = (event) => {
     event.preventDefault();
 
@@ -126,12 +203,91 @@ function App() {
       return;
     }
 
-    setAuthPanel('register');
+    if (!customer) {
+      setAuthData((current) => ({
+        ...current,
+        full_name: '',
+        email: '',
+        phone_number: '',
+        password: '',
+        password_confirm: '',
+      }));
+      setAuthPanel('register');
+      return;
+    }
+
+    window.alert('Your account is ready. Booking submission will be connected in the booking implementation phase.');
   };
 
   const openAuth = (type) => {
     setAuthPanel(type);
+    setAuthError('');
+    setAuthSuccess('');
+    setAuthData({
+      full_name: '',
+      email: '',
+      phone_number: '',
+      password: '',
+      password_confirm: '',
+    });
     setMobileMenu(false);
+  };
+
+  const handleAuthSubmit = async (event) => {
+    event.preventDefault();
+    setAuthError('');
+    setAuthSuccess('');
+    setAuthLoading(true);
+
+    try {
+      let response;
+
+      if (authPanel === 'register') {
+        if (authData.password !== authData.password_confirm) {
+          setAuthError('Your passwords do not match.');
+          setAuthLoading(false);
+          return;
+        }
+
+        response = await registerCustomer({
+          full_name: authData.full_name.trim(),
+          email: authData.email.trim(),
+          phone_number: authData.phone_number.trim(),
+          password: authData.password,
+          password_confirm: authData.password_confirm,
+        });
+
+        setAuthSuccess('Your account has been created successfully.');
+      } else {
+        response = await loginCustomer({
+          email: authData.email.trim(),
+          password: authData.password,
+        });
+
+        setAuthSuccess('You have signed in successfully.');
+      }
+
+      setCustomer(response.customer);
+      setAuthData({
+        full_name: '',
+        email: '',
+        phone_number: '',
+        password: '',
+        password_confirm: '',
+      });
+      setAuthPanel(null);
+    } catch (error) {
+      setAuthError(getErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    logoutCustomer();
+    setCustomer(null);
+    setAuthPanel(null);
+    setAuthSuccess('You have been signed out.');
   };
 
   return (
@@ -206,21 +362,34 @@ function App() {
         </nav>
 
         <div className="header-actions">
-          <button className="login-button" onClick={() => openAuth('login')}>
-            <UserRound size={18} />
-            Login
-          </button>
+          {customer ? (
+            <>
+              <span className="nav-link">
+                Hello, {customer.full_name}
+              </span>
+              <button className="login-button" onClick={handleLogout}>
+                <UserRound size={18} />
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="login-button" onClick={() => openAuth('login')}>
+                <UserRound size={18} />
+                Login
+              </button>
 
-          <button className="register-button" onClick={() => openAuth('register')}>
-            <UserRoundPlus size={18} />
-            Create Account
-          </button>
+              <button className="register-button" onClick={() => openAuth('register')}>
+                <UserRoundPlus size={18} />
+                Create Account
+              </button>
+            </>
+          )}
         </div>
       </header>
 
       <section className="hero-section" id="home">
         <div className="hero-image" />
-
         <div className="hero-shade" />
 
         <div className="hero-content">
@@ -241,7 +410,7 @@ function App() {
           </p>
 
           <div className="hero-actions">
-            <button className="primary-cta" onClick={() => openAuth('register')}>
+            <button className="primary-cta" onClick={() => customer ? window.alert('Your account is ready. Booking submission will be connected in the booking implementation phase.') : openAuth('register')}>
               <CalendarDays size={19} />
               Book a Service
             </button>
@@ -378,6 +547,12 @@ function App() {
             : 'Connecting to services unavailable'}
       </section>
 
+      {authSuccess && (
+        <div className="auth-success-message" role="status">
+          {authSuccess}
+        </div>
+      )}
+
       {authPanel && (
         <div className="panel-backdrop" onMouseDown={() => setAuthPanel(null)}>
           <aside
@@ -413,40 +588,91 @@ function App() {
               </p>
             </div>
 
-            <form
-              className="auth-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                window.alert('Authentication will be connected when we implement the Django accounts API.');
-              }}
-            >
+            <form className="auth-form" onSubmit={handleAuthSubmit}>
               {authPanel === 'register' && (
                 <label>
                   Full Name
-                  <input type="text" placeholder="Enter your full name" required />
+                  <input
+                    type="text"
+                    name="full_name"
+                    value={authData.full_name}
+                    onChange={updateAuthData}
+                    placeholder="Enter your full name"
+                    autoComplete="name"
+                    required
+                  />
                 </label>
               )}
 
               <label>
                 Email Address
-                <input type="email" placeholder="you@example.com" required />
+                <input
+                  type="email"
+                  name="email"
+                  value={authData.email}
+                  onChange={updateAuthData}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                />
               </label>
 
               {authPanel === 'register' && (
                 <label>
                   Phone Number
-                  <input type="tel" placeholder="07XX XXX XXX" required />
+                  <input
+                    type="tel"
+                    name="phone_number"
+                    value={authData.phone_number}
+                    onChange={updateAuthData}
+                    placeholder="07XX XXX XXX"
+                    autoComplete="tel"
+                    required
+                  />
                 </label>
               )}
 
               <label>
                 Password
-                <input type="password" placeholder="Enter your password" required />
+                <input
+                  type="password"
+                  name="password"
+                  value={authData.password}
+                  onChange={updateAuthData}
+                  placeholder="Enter your password"
+                  autoComplete={authPanel === 'login' ? 'current-password' : 'new-password'}
+                  required
+                />
               </label>
 
-              <button type="submit" className="auth-submit">
-                {authPanel === 'login' ? 'Sign In' : 'Create My Account'}
-                <ArrowRight size={18} />
+              {authPanel === 'register' && (
+                <label>
+                  Confirm Password
+                  <input
+                    type="password"
+                    name="password_confirm"
+                    value={authData.password_confirm}
+                    onChange={updateAuthData}
+                    placeholder="Confirm your password"
+                    autoComplete="new-password"
+                    required
+                  />
+                </label>
+              )}
+
+              {authError && (
+                <p className="auth-error-message" role="alert">
+                  {authError}
+                </p>
+              )}
+
+              <button type="submit" className="auth-submit" disabled={authLoading}>
+                {authLoading
+                  ? 'Please wait...'
+                  : authPanel === 'login'
+                    ? 'Sign In'
+                    : 'Create My Account'}
+                {!authLoading && <ArrowRight size={18} />}
               </button>
             </form>
 
@@ -456,7 +682,18 @@ function App() {
                 : 'Already have an account?'}
 
               <button
-                onClick={() => setAuthPanel(authPanel === 'login' ? 'register' : 'login')}
+                onClick={() => {
+                  setAuthPanel(authPanel === 'login' ? 'register' : 'login');
+                  setAuthError('');
+                  setAuthSuccess('');
+                  setAuthData({
+                    full_name: '',
+                    email: '',
+                    phone_number: '',
+                    password: '',
+                    password_confirm: '',
+                  });
+                }}
               >
                 {authPanel === 'login' ? 'Create account' : 'Sign in'}
               </button>
