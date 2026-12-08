@@ -584,3 +584,112 @@ class PaymentAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    @patch("payments.views.query_stk_push")
+    def test_customer_can_query_own_pending_payment(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-query"
+        )
+        mocked_query.return_value = {
+            "ResponseCode": "0",
+            "ResultCode": "0",
+            "ResultDesc": "The service request is processed successfully."
+        }
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["query_performed"])
+        self.assertEqual(response.data["result_code"], "0")
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertIsNone(payment.mpesa_receipt_number)
+        mocked_query.assert_called_once()
+
+    @patch("payments.views.query_stk_push")
+    def test_customer_cannot_query_another_customers_payment(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-private"
+        )
+
+        self.client.force_authenticate(self.other_customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        self.assertEqual(response.status_code, 404)
+        mocked_query.assert_not_called()
+
+    @patch("payments.views.query_stk_push")
+    def test_payment_without_checkout_id_cannot_be_queried(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678"
+        )
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        self.assertEqual(response.status_code, 400)
+        mocked_query.assert_not_called()
+
+    @patch("payments.views.query_stk_push")
+    def test_query_daraja_error_does_not_change_pending_payment(self, mocked_query):
+        from payments.services import DarajaError
+
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-query-error"
+        )
+        mocked_query.side_effect = DarajaError(
+            "Unable to query the M-Pesa transaction."
+        )
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        self.assertEqual(response.status_code, 502)
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        mocked_query.assert_called_once()
+
+    @patch("payments.views.query_stk_push")
+    def test_query_does_not_change_already_final_payment(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-already-paid",
+            status=Payment.Status.PAID,
+            mpesa_receipt_number="QAB123XYZ"
+        )
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data["query_performed"])
+        mocked_query.assert_not_called()

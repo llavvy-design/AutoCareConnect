@@ -1564,3 +1564,244 @@
 .estimate-response-actions { display: flex; gap: 9px; }
 .estimate-response-note { color: #718092; font-size: 11px; font-weight: 700; text-transform: capitalize; }
 @media (max-width: 600px) { .customer-estimate-breakdown { grid-template-columns: 1fr; } .customer-estimate-footer { align-items: flex-start; flex-direction: column; } .estimate-response-actions { width: 100%; } .estimate-response-actions button { flex: 1; } }
+
+
+.customer-payment-method-panel,
+.customer-payment-estimates,
+.customer-payment-history {
+  margin-bottom: 22px;
+}
+
+.customer-payment-method-panel .dashboard-panel-heading h2,
+.customer-payment-history .dashboard-panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.customer-payment-method-mark {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #e9f7ef;
+  color: #16834b;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.customer-payment-phone-field {
+  display: grid;
+  gap: 8px;
+  max-width: 440px;
+  color: #344157;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.customer-payment-phone-field input {
+  width: 100%;
+  min-height: 45px;
+  padding: 11px 13px;
+  border: 1px solid #dfe5ec;
+  border-radius: 8px;
+  outline: none;
+  color: #26364d;
+  background: #fff;
+  font: inherit;
+  font-weight: 500;
+}
+
+.customer-payment-phone-field input:focus {
+  border-color: #ed7b35;
+  box-shadow: 0 0 0 3px rgba(237, 123, 53, .12);
+}
+
+.customer-payment-hint {
+  margin: 11px 0 0;
+  color: #8792a1;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.customer-payment-count {
+  color: #7c8796;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.customer-payment-estimate-list,
+.customer-payment-history-list {
+  display: grid;
+  gap: 12px;
+}
+
+.customer-payment-estimate-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 22px;
+  padding: 17px;
+  border: 1px solid #edf0f3;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.customer-payment-estimate-info h3 {
+  margin: 6px 0 4px;
+  color: #29384e;
+  font-size: 14px;
+}
+
+.customer-payment-estimate-info p {
+  margin: 0;
+  color: #8993a1;
+  font-size: 11px;
+}
+
+.customer-payment-estimate-total {
+  display: grid;
+  gap: 5px;
+  text-align: right;
+}
+
+.customer-payment-estimate-total span {
+  color: #8a95a3;
+  font-size: 10px;
+}
+
+.customer-payment-estimate-total strong {
+  color: #df7435;
+  font-size: 16px;
+}
+
+.customer-payment-estimate-action .dashboard-primary-button {
+  white-space: nowrap;
+}
+
+.customer-payment-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 7px 10px;
+  border-radius: 20px;
+  background: #f1f3f6;
+  color: #6c7786;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: capitalize;
+}
+
+.customer-payment-state.paid {
+  background: #e8f7ee;
+  color: #18824b;
+}
+
+.customer-payment-state.pending {
+  background: #fff5e9;
+  color: #b76a1c;
+}
+
+.customer-payment-state.failed,
+.customer-payment-state.cancelled {
+  background: #fff0ef;
+  color: #c34b43;
+}
+
+.customer-payment-history-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 0;
+  border-bottom: 1px solid #edf0f3;
+}
+
+.customer-payment-history-row:last-child {
+  border-bottom: 0;
+}
+
+.customer-payment-history-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: #fff5e9;
+  color: #df7435;
+}
+
+.customer-payment-history-icon.paid {
+  background: #e8f7ee;
+  color: #18824b;
+}
+
+.customer-payment-history-icon.failed,
+.customer-payment-history-icon.cancelled {
+  background: #fff0ef;
+  color: #c34b43;
+}
+
+.customer-payment-history-main {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+
+.customer-payment-history-main strong {
+  color: #344157;
+  font-size: 12px;
+}
+
+.customer-payment-history-main span,
+.customer-payment-history-main small {
+  color: #8993a1;
+  font-size: 10px;
+}
+
+.customer-payment-history-meta {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.customer-payment-history-meta > strong {
+  color: #29384e;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .customer-payment-estimate-card {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .customer-payment-estimate-total {
+    text-align: left;
+  }
+
+  .customer-payment-estimate-action .dashboard-primary-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .customer-payment-history-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .customer-payment-history-main {
+    flex-basis: calc(100% - 60px);
+  }
+
+  .customer-payment-history-meta {
+    width: 100%;
+    padding-left: 55px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

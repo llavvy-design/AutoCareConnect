@@ -18,6 +18,7 @@ from .services import (
     initiate_stk_push,
     normalize_phone_number,
     parse_mpesa_transaction_date,
+    query_stk_push,
 )
 
 
@@ -98,7 +99,7 @@ class StartSTKPushView(APIView):
 
         return Response(
             {
-                "message": "M-Pesa payment prompt sent. Complete the prompt on your phone.",
+                "message": "M-Pesa payment request accepted. Await transaction confirmation.",
                 "payment": PaymentSerializer(payment).data,
                 "merchant_request_id": daraja_result.get("MerchantRequestID"),
                 "checkout_request_id": daraja_result.get("CheckoutRequestID"),
@@ -116,6 +117,56 @@ class CustomerPaymentListView(generics.ListAPIView):
         return Payment.objects.filter(
             customer=self.request.user
         ).select_related("booking", "booking__service", "booking__vehicle")
+
+
+class CustomerPaymentStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        payment = get_object_or_404(
+            Payment.objects.select_related("booking", "booking__service", "booking__vehicle"),
+            pk=pk,
+            customer=request.user
+        )
+
+        if payment.status != Payment.Status.PENDING:
+            return Response({
+                "payment": PaymentSerializer(payment).data,
+                "query_performed": False,
+                "message": "This payment already has a final local status."
+            })
+
+        if not payment.checkout_request_id:
+            return Response(
+                {"detail": "This payment does not have a Daraja Checkout Request ID."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            result = query_stk_push(payment)
+        except DarajaError as error:
+            return Response(
+                {
+                    "detail": str(error),
+                    "payment": PaymentSerializer(payment).data,
+                    "query_performed": False
+                },
+                status=status.HTTP_502_BAD_GATEWAY
+            )
+
+        payment.refresh_from_db()
+
+        return Response({
+            "payment": PaymentSerializer(payment).data,
+            "query_performed": True,
+            "daraja_response_code": result.get("ResponseCode"),
+            "result_code": result.get("ResultCode"),
+            "result_description": result.get("ResultDesc"),
+            "message": (
+                "Daraja returned a query response. The payment remains pending "
+                "until the callback supplies verifiable transaction details."
+            )
+        })
 
 
 class CustomerPaymentDetailView(generics.RetrieveAPIView):

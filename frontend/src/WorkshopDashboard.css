@@ -368,7 +368,9 @@
   box-shadow: 0 0 0 3px rgba(237, 152, 102, 0.12);
 }
 
-.workshop-search input {
+.workshop-search input,
+.workshop-search input:focus,
+.workshop-search input:focus-visible {
   width: 100%;
   min-width: 0;
   padding: 12px 0;
@@ -378,6 +380,13 @@
   color: #27384d;
   font: inherit;
   font-size: 12px;
+}
+
+.workshop-search input:focus,
+.workshop-search input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
 }
 
 .workshop-search input::placeholder {
@@ -1147,3 +1156,44 @@
 .workshop-estimate-save { border: 1px solid #ed7b35; background: #ed7b35; color: #fff; }
 .workshop-estimate-actions button:disabled { opacity: .6; cursor: wait; }
 @media (max-width: 520px) { .workshop-estimate-modal { padding: 20px; } .workshop-estimate-fields { grid-template-columns: 1fr; } .workshop-estimate-full { grid-column: auto; } .workshop-estimate-actions { flex-direction: column-reverse; } .workshop-estimate-actions button { width: 100%; } }
+
+.workshop-nav-item { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; background: transparent; }
+.workshop-nav-item {
+  transition: background-color .18s ease, color .18s ease;
+}
+.workshop-nav-item:hover {
+  background: rgba(255, 255, 255, .045);
+  color: #e0e7ef;
+}
+.workshop-nav-item.active {
+  background: rgba(255, 255, 255, .075);
+  color: #e9a477;
+}
+.workshop-nav-item:focus,
+.workshop-nav-item:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.workshop-payments-section { padding: 26px; border: 1px solid #e8edf2; border-radius: 12px; background: #fff; box-shadow: 0 8px 28px rgba(20, 38, 60, .035); }
+.workshop-payment-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin: 22px 0; }
+.workshop-payment-summary article { padding: 17px; border: 1px solid #e9edf2; border-radius: 9px; background: #fbfcfd; }
+.workshop-payment-summary article span { display: flex; align-items: center; gap: 8px; color: #78869a; font-size: 11px; }
+.workshop-payment-summary article strong { display: block; margin-top: 12px; color: #1c2e45; font-size: 24px; }
+.workshop-payment-list { display: grid; gap: 13px; margin-top: 18px; }
+.workshop-payment-card { padding: 19px; border: 1px solid #e8edf2; border-radius: 10px; background: #fff; }
+.workshop-payment-card-top { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding-bottom: 15px; border-bottom: 1px solid #edf0f3; }
+.workshop-payment-card-top h3 { margin: 6px 0 0; color: #1b2d44; font-size: 15px; }
+.workshop-payment-status { padding: 6px 10px; border-radius: 30px; background: #f0f3f6; color: #687789; font-size: 10px; font-weight: 800; text-transform: capitalize; }
+.workshop-payment-status.paid { background: #e8f7ef; color: #218653; }
+.workshop-payment-status.pending { background: #fff4e6; color: #b87524; }
+.workshop-payment-status.failed, .workshop-payment-status.cancelled { background: #fff0ef; color: #c34e47; }
+.workshop-payment-details { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 17px 0; }
+.workshop-payment-details > div { min-width: 0; display: grid; gap: 6px; }
+.workshop-payment-details span { color: #929dad; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
+.workshop-payment-details strong { overflow-wrap: anywhere; color: #35445a; font-size: 12px; }
+.workshop-payment-details small { overflow-wrap: anywhere; color: #8995a5; font-size: 10px; }
+.workshop-payment-details .workshop-payment-amount { color: #df7435; font-size: 16px; }
+.workshop-payment-receipt { display: flex; align-items: center; gap: 9px; padding: 12px; border-radius: 7px; background: #f7f9fb; color: #718095; font-size: 11px; }
+.workshop-payment-receipt strong { margin-left: auto; color: #34445a; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .workshop-payment-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .workshop-payment-details { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .workshop-payments-section { padding: 16px; } .workshop-payment-summary { grid-template-columns: 1fr 1fr; } .workshop-payment-details { grid-template-columns: 1fr 1fr; } .workshop-payment-receipt { align-items: flex-start; flex-wrap: wrap; } .workshop-payment-receipt strong { width: 100%; margin-left: 25px; text-align: left; } }

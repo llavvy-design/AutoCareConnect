@@ -1,3 +1,4 @@
+
 import axios from 'axios';
 
 const API_BASE_URL = 'http://127.0.0.1:8000/api/';
@@ -216,6 +217,25 @@ export const createBooking = async (bookingData) => {
 
 export const getBooking = async (id) => {
   const response = await api.get(`bookings/${id}/`);
+  return response.data;
+};
+
+export const getCustomerPayments = async () => {
+  const response = await api.get('payments/');
+  return response.data;
+};
+
+export const startMpesaPayment = async (bookingId, phoneNumber) => {
+  const response = await api.post('payments/stk-push/', {
+    booking_id: bookingId,
+    phone_number: phoneNumber,
+  });
+
+  return response.data;
+};
+
+export const getWorkshopPayments = async () => {
+  const response = await api.get('payments/workshop/');
   return response.data;
 };
 

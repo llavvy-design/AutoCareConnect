@@ -58,6 +58,11 @@ def get_access_token():
     return token
 
 
+def generate_stk_password(timestamp):
+    password_source = f"{settings.MPESA_SHORTCODE}{settings.MPESA_PASSKEY}{timestamp}"
+    return base64.b64encode(password_source.encode("utf-8")).decode("utf-8")
+
+
 def initiate_stk_push(payment):
     if not all([
         settings.MPESA_SHORTCODE,
@@ -81,8 +86,7 @@ def initiate_stk_push(payment):
         raise DarajaError("M-Pesa STK Push requires an amount in whole Kenyan shillings.")
 
     timestamp = timezone.now().strftime("%Y%m%d%H%M%S")
-    password_source = f"{settings.MPESA_SHORTCODE}{settings.MPESA_PASSKEY}{timestamp}"
-    password = base64.b64encode(password_source.encode("utf-8")).decode("utf-8")
+    password = generate_stk_password(timestamp)
 
     payload = {
         "BusinessShortCode": settings.MPESA_SHORTCODE,
@@ -129,6 +133,47 @@ def initiate_stk_push(payment):
         "checkout_request_id",
         "updated_at"
     ])
+
+    return result
+
+
+def query_stk_push(payment):
+    if not settings.MPESA_SHORTCODE or not settings.MPESA_PASSKEY:
+        raise DarajaError("M-Pesa shortcode and passkey must be configured.")
+
+    if not payment.checkout_request_id:
+        raise DarajaError("This payment does not have a Daraja Checkout Request ID.")
+
+    timestamp = timezone.now().strftime("%Y%m%d%H%M%S")
+    password = generate_stk_password(timestamp)
+
+    payload = {
+        "BusinessShortCode": settings.MPESA_SHORTCODE,
+        "Password": password,
+        "Timestamp": timestamp,
+        "CheckoutRequestID": payment.checkout_request_id,
+    }
+
+    url = f"{get_daraja_base_url()}/mpesa/stkpushquery/v1/query"
+
+    try:
+        response = requests.post(
+            url,
+            json=payload,
+            headers={"Authorization": f"Bearer {get_access_token()}"},
+            timeout=30
+        )
+        response.raise_for_status()
+        result = response.json()
+    except (requests.RequestException, ValueError) as error:
+        raise DarajaError("Unable to query the M-Pesa transaction.") from error
+
+    if not isinstance(result, dict):
+        raise DarajaError("M-Pesa returned an invalid transaction query response.")
+
+    if str(result.get("ResponseCode")) != "0":
+        message = result.get("errorMessage") or result.get("ResponseDescription")
+        raise DarajaError(message or "M-Pesa could not accept the transaction query.")
 
     return result
 

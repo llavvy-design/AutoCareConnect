@@ -19,13 +19,18 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  CreditCard,
+  BadgeCheck,
+  Wallet,
+  ReceiptText
 } from 'lucide-react';
 import {
   getWorkshopBookings,
   updateWorkshopBookingStatus,
   createWorkshopEstimate,
-  updateWorkshopEstimate
+  updateWorkshopEstimate,
+  getWorkshopPayments
 } from './services/api';
 import './WorkshopDashboard.css';
 
@@ -78,6 +83,12 @@ const formatCurrency = (value) => {
 
 function WorkshopDashboard({ staff, onLogout }) {
   const [bookings, setBookings] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [activeSection, setActiveSection] = useState('bookings');
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentsRefreshing, setPaymentsRefreshing] = useState(false);
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -120,6 +131,25 @@ function WorkshopDashboard({ staff, onLogout }) {
   useEffect(() => {
     loadBookings();
   }, [loadBookings]);
+
+  const loadPayments = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setPaymentsRefreshing(true);
+    else setPaymentsLoading(true);
+    setError('');
+    try {
+      const data = await getWorkshopPayments();
+      setPayments(Array.isArray(data) ? data : data.results || []);
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || requestError.response?.data?.message || 'Unable to load payment records. Please try again.');
+    } finally {
+      setPaymentsLoading(false);
+      setPaymentsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'payments') loadPayments();
+  }, [activeSection, loadPayments]);
 
   const counts = useMemo(() => ({
     total: bookings.length,
@@ -256,10 +286,14 @@ function WorkshopDashboard({ staff, onLogout }) {
         </button>
         <div className="workshop-sidebar-label">WORKSPACE</div>
 
-        <div className="workshop-nav-item active" title="Bookings">
+        <button className={`workshop-nav-item ${activeSection === 'bookings' ? 'active' : ''}`} title="Bookings" onClick={() => { setActiveSection('bookings'); setError(''); setMobileSidebarOpen(false); }}>
           <ClipboardList size={18} />
           <span>Bookings</span>
-        </div>
+        </button>
+        <button className={`workshop-nav-item ${activeSection === 'payments' ? 'active' : ''}`} title="Payments" onClick={() => { setActiveSection('payments'); setError(''); setMobileSidebarOpen(false); }}>
+          <CreditCard size={18} />
+          <span>Payments</span>
+        </button>
 
         <div className="workshop-sidebar-bottom">
           <div className="workshop-staff-card">
@@ -296,20 +330,22 @@ function WorkshopDashboard({ staff, onLogout }) {
           </button>
           <div className="workshop-topbar-copy">
             <span className="workshop-eyebrow">WORKSHOP MANAGEMENT</span>
-            <h1>Booking overview</h1>
-            <p>Manage customer appointments and service progress.</p>
+            <h1>{activeSection === 'bookings' ? 'Booking overview' : 'Payment records'}</h1>
+            <p>{activeSection === 'bookings' ? 'Manage customer appointments and service progress.' : 'Review M-Pesa transactions and customer payment activity.'}</p>
           </div>
 
           <button
             className="workshop-refresh-button"
-            onClick={() => loadBookings(true)}
-            disabled={refreshing}
+            onClick={() => activeSection === 'bookings' ? loadBookings(true) : loadPayments(true)}
+            disabled={activeSection === 'bookings' ? refreshing : paymentsRefreshing}
           >
-            <RefreshCw size={16} className={refreshing ? 'workshop-spinning' : ''} />
-            <span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
+            <RefreshCw size={16} className={(activeSection === 'bookings' ? refreshing : paymentsRefreshing) ? 'workshop-spinning' : ''} />
+            <span>{(activeSection === 'bookings' ? refreshing : paymentsRefreshing) ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </header>
 
+        {activeSection === 'bookings' ? (
+          <>
         <section className="workshop-welcome">
           <div>
             <span>YOUR WORKSPACE</span>
@@ -561,7 +597,7 @@ function WorkshopDashboard({ staff, onLogout }) {
 
           {!loading && filteredBookings.length > bookingsPerPage && (
             <div className="workshop-pagination">
-              <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}â€“{Math.min(bookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
+              <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}Ã¢â‚¬â€œ{Math.min(bookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
               <div>
                 <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
                 <strong>Page {bookingPage} of {totalBookingPages}</strong>
@@ -570,6 +606,62 @@ function WorkshopDashboard({ staff, onLogout }) {
             </div>
           )}
         </section>
+
+          </>
+        ) : (
+          <section className="workshop-payments-section">
+            {error && <div className="workshop-alert error"><AlertCircle size={18} /><span>{error}</span></div>}
+            <div className="workshop-section-heading">
+              <div>
+                <span className="workshop-eyebrow">TRANSACTION MANAGEMENT</span>
+                <h2>Customer payments</h2>
+                <p>Track M-Pesa payment requests, confirmed receipts and unsuccessful transactions.</p>
+              </div>
+              <span className="workshop-result-count">{payments.length} {payments.length === 1 ? 'record' : 'records'}</span>
+            </div>
+            <div className="workshop-payment-summary">
+              <article><span><Wallet size={17} /> Total records</span><strong>{payments.length}</strong></article>
+              <article><span><BadgeCheck size={17} /> Confirmed payments</span><strong>{payments.filter((payment) => payment.status === 'paid').length}</strong></article>
+              <article><span><Clock3 size={17} /> Awaiting confirmation</span><strong>{payments.filter((payment) => payment.status === 'pending').length}</strong></article>
+              <article><span><AlertCircle size={17} /> Unsuccessful</span><strong>{payments.filter((payment) => ['failed', 'cancelled'].includes(payment.status)).length}</strong></article>
+            </div>
+            <div className="workshop-toolbar">
+              <div className="workshop-search"><Search size={18} /><input type="search" placeholder="Search receipt, customer, phone or booking..." value={paymentSearch} onChange={(event) => setPaymentSearch(event.target.value)} /></div>
+              <div className="workshop-filter"><select value={paymentStatusFilter} onChange={(event) => setPaymentStatusFilter(event.target.value)} aria-label="Filter payments by status"><option value="all">All statuses</option><option value="pending">Pending</option><option value="paid">Paid</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option></select><ChevronDown size={16} /></div>
+            </div>
+            {paymentsLoading ? (
+              <div className="workshop-empty-state"><RefreshCw className="workshop-spinning" size={25} /><strong>Loading payment records</strong><span>Fetching customer payment activity.</span></div>
+            ) : payments.filter((payment) => {
+              const query = paymentSearch.trim().toLowerCase();
+              const searchable = [payment.id, payment.booking_id, payment.customer_name, payment.customer_email, payment.phone_number, payment.mpesa_receipt_number, payment.service_name, payment.vehicle_registration].filter(Boolean).join(' ').toLowerCase();
+              return (paymentStatusFilter === 'all' || payment.status === paymentStatusFilter) && searchable.includes(query);
+            }).length === 0 ? (
+              <div className="workshop-empty-state"><ReceiptText size={31} /><strong>No payment records found</strong><span>{payments.length ? 'Try another search or status filter.' : 'Customer M-Pesa transactions will appear here after payment requests are initiated.'}</span></div>
+            ) : (
+              <div className="workshop-payment-list">
+                {payments.filter((payment) => {
+                  const query = paymentSearch.trim().toLowerCase();
+                  const searchable = [payment.id, payment.booking_id, payment.customer_name, payment.customer_email, payment.phone_number, payment.mpesa_receipt_number, payment.service_name, payment.vehicle_registration].filter(Boolean).join(' ').toLowerCase();
+                  return (paymentStatusFilter === 'all' || payment.status === paymentStatusFilter) && searchable.includes(query);
+                }).map((payment) => (
+                  <article className="workshop-payment-card" key={payment.id}>
+                    <div className="workshop-payment-card-top">
+                      <div><span className="workshop-eyebrow">PAYMENT #{payment.id}</span><h3>Booking #{payment.booking_id || payment.booking}</h3></div>
+                      <span className={`workshop-payment-status ${payment.status || 'pending'}`}>{payment.status || 'Unknown'}</span>
+                    </div>
+                    <div className="workshop-payment-details">
+                      <div><span>CUSTOMER</span><strong>{payment.customer_name || payment.customer_email || 'Customer'}</strong><small>{payment.customer_email || 'Email not available'}</small></div>
+                      <div><span>SERVICE / VEHICLE</span><strong>{payment.service_name || 'Vehicle service'}</strong><small>{payment.vehicle_registration || 'Vehicle not specified'}</small></div>
+                      <div><span>PAYMENT METHOD</span><strong>{(payment.method || 'mpesa').toUpperCase()}</strong><small>{payment.phone_number || 'Phone not available'}</small></div>
+                      <div><span>AMOUNT</span><strong className="workshop-payment-amount">{formatCurrency(payment.amount)}</strong><small>{payment.transaction_date ? `Paid ${new Date(payment.transaction_date).toLocaleString('en-KE')}` : `Created ${payment.created_at ? new Date(payment.created_at).toLocaleString('en-KE') : 'date unavailable'}`}</small></div>
+                    </div>
+                    <div className="workshop-payment-receipt"><ReceiptText size={16} /><span>M-Pesa receipt</span><strong>{payment.mpesa_receipt_number || (payment.status === 'pending' ? 'Awaiting Safaricom confirmation' : 'Not available')}</strong></div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         <footer className="workshop-footer">
           <span>AutoCare Connect</span>
@@ -584,9 +676,9 @@ function WorkshopDashboard({ staff, onLogout }) {
               <div>
                 <span className="workshop-eyebrow">BOOKING #{estimateBooking.id}</span>
                 <h2>{estimateBooking.estimate ? 'Update estimate' : 'Create estimate'}</h2>
-                <p>{estimateBooking.customer_name} · {estimateBooking.service_name}</p>
+                <p>{estimateBooking.customer_name} Â· {estimateBooking.service_name}</p>
               </div>
-              <button type="button" onClick={() => setEstimateBooking(null)} aria-label="Close estimate form">×</button>
+              <button type="button" onClick={() => setEstimateBooking(null)} aria-label="Close estimate form">Ã—</button>
             </div>
             <form onSubmit={handleEstimateSubmit} className="workshop-estimate-form">
               <label>Work description<textarea rows={4} maxLength={2000} value={estimateForm.description} onChange={(event) => setEstimateForm((current) => ({ ...current, description: event.target.value }))} placeholder="Describe the recommended repairs or work..." /></label>

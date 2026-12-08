@@ -25,6 +25,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ChevronLeft,
+  Smartphone,
+  Receipt,
 } from 'lucide-react';
 import {
   getVehicles,
@@ -36,6 +38,8 @@ import {
   createBooking,
   getCustomerEstimates,
   decideCustomerEstimate,
+  getCustomerPayments,
+  startMpesaPayment,
 } from './services/api';
 import './Dashboard.css';
 
@@ -146,6 +150,10 @@ function Dashboard({ customer, onLogout }) {
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [estimates, setEstimates] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [paymentPhone, setPaymentPhone] = useState(customer.phone_number || '');
+  const [payingBooking, setPayingBooking] = useState(null);
+  const [paymentLoading, setPaymentLoading] = useState(false);
   const [estimateAction, setEstimateAction] = useState(null);
   const [loading, setLoading] = useState(true);
   const [bookingLoading, setBookingLoading] = useState(false);
@@ -198,6 +206,15 @@ function Dashboard({ customer, onLogout }) {
     }
   };
 
+  const loadPayments = async () => {
+    try {
+      const data = await getCustomerPayments();
+      setPayments(Array.isArray(data) ? data : data.results || []);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    }
+  };
+
   const loadDashboardData = async () => {
     setLoading(true);
     setError('');
@@ -207,6 +224,7 @@ function Dashboard({ customer, onLogout }) {
       loadServices(),
       loadBookings(),
       loadEstimates(),
+      loadPayments(),
     ]);
 
     setLoading(false);
@@ -364,6 +382,27 @@ function Dashboard({ customer, onLogout }) {
     setError('');
     setSuccess('');
     setSelectedBooking(null);
+  };
+
+  const handleMpesaPayment = async (bookingId) => {
+    if (!paymentPhone.trim()) {
+      setError('Enter the M-Pesa phone number that should receive the payment prompt.');
+      return;
+    }
+
+    setPayingBooking(bookingId);
+    setError('');
+    setSuccess('');
+
+    try {
+      const response = await startMpesaPayment(bookingId, paymentPhone.trim());
+      await loadPayments();
+      setSuccess(response.message || `M-Pesa payment prompt requested for booking #${bookingId}. Check your phone and enter your M-Pesa PIN to approve it.`);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setPayingBooking(null);
+    }
   };
 
   useEffect(() => {
@@ -600,7 +639,7 @@ function Dashboard({ customer, onLogout }) {
                         <span className="vehicle-row-icon"><CarFront size={24} /></span>
                         <div className="vehicle-row-details">
                           <strong>{vehicle.make} {vehicle.model}</strong>
-                          <span>{vehicle.registration_number} Â· {vehicle.year}</span>
+                          <span>{vehicle.registration_number} Ã‚Â· {vehicle.year}</span>
                         </div>
                         <span className="vehicle-row-color">{vehicle.color || 'Color not specified'}</span>
                         <button
@@ -757,7 +796,7 @@ function Dashboard({ customer, onLogout }) {
                           <option value="">Choose a registered vehicle</option>
                           {vehicles.map((vehicle) => (
                             <option key={vehicle.id} value={vehicle.id}>
-                              {vehicle.make} {vehicle.model} Â· {vehicle.registration_number}
+                              {vehicle.make} {vehicle.model} Ã‚Â· {vehicle.registration_number}
                             </option>
                           ))}
                         </select>
@@ -900,7 +939,7 @@ function Dashboard({ customer, onLogout }) {
 
                 {!loading && sortedBookings.length > bookingsPerPage && (
                   <div className="dashboard-pagination">
-                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}â€“{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
+                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}Ã¢â‚¬â€œ{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
                     <div>
                       <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
                       <strong>Page {bookingPage} of {totalBookingPages}</strong>
@@ -963,7 +1002,7 @@ function Dashboard({ customer, onLogout }) {
                           <div>
                             <span className="dashboard-eyebrow">BOOKING #{estimate.booking_id}</span>
                             <h2>{estimate.service_name || 'Vehicle service'}</h2>
-                            <p>{[estimate.vehicle_make, estimate.vehicle_model].filter(Boolean).join(' ')} · {estimate.vehicle_registration || 'Vehicle'}</p>
+                            <p>{[estimate.vehicle_make, estimate.vehicle_model].filter(Boolean).join(' ')} Â· {estimate.vehicle_registration || 'Vehicle'}</p>
                           </div>
                           <span className={`estimate-status ${estimate.status}`}>{estimate.status}</span>
                         </div>
@@ -974,7 +1013,7 @@ function Dashboard({ customer, onLogout }) {
                           <div className="estimate-total"><span>Total estimate</span><strong>{formatCurrency(estimate.total_amount)}</strong></div>
                         </div>
                         <div className="customer-estimate-footer">
-                          <span>{estimate.valid_until ? `Valid until ${formatDate(estimate.valid_until)}` : 'No expiry date specified'}{expired ? ' · Expired' : ''}</span>
+                          <span>{estimate.valid_until ? `Valid until ${formatDate(estimate.valid_until)}` : 'No expiry date specified'}{expired ? ' Â· Expired' : ''}</span>
                           {canRespond ? (
                             <div className="estimate-response-actions">
                               <button className="dashboard-secondary-button" disabled={estimateAction === estimate.id} onClick={async () => {
@@ -1003,18 +1042,132 @@ function Dashboard({ customer, onLogout }) {
           )}
 
           {activePage === 'payments' && (
-            <section className="dashboard-coming-soon">
-              <span className="coming-soon-icon"><ArrowDownLeft size={31} /></span>
-              <span className="dashboard-eyebrow">PAYMENT HISTORY</span>
-              <h1>Payments</h1>
-              <p>
-                Payment history and M-Pesa transactions will appear here when
-                the payment integration is implemented.
-              </p>
-              <button className="dashboard-secondary-button" onClick={() => selectPage('overview')}>
-                Return to overview <ArrowRight size={17} />
-              </button>
-            </section>
+            <>
+              <div className="dashboard-welcome">
+                <div>
+                  <span className="dashboard-eyebrow">SECURE SERVICE PAYMENTS</span>
+                  <h1>Payments</h1>
+                  <p>Pay accepted workshop estimates and review your M-Pesa transaction history.</p>
+                </div>
+                <button className="dashboard-secondary-button" onClick={async () => {
+                  setPaymentLoading(true);
+                  await Promise.all([loadPayments(), loadEstimates()]);
+                  setPaymentLoading(false);
+                }} disabled={paymentLoading}>
+                  <RefreshCw size={15} /> {paymentLoading ? 'Refreshing...' : 'Refresh payments'}
+                </button>
+              </div>
+
+              <section className="dashboard-panel customer-payment-method-panel">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2><Smartphone size={20} /> M-Pesa payment details</h2>
+                    <p>Enter the Kenyan phone number that should receive the STK Push prompt.</p>
+                  </div>
+                  <span className="customer-payment-method-mark">M-PESA</span>
+                </div>
+                <label className="customer-payment-phone-field">
+                  M-Pesa phone number
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={paymentPhone}
+                    onChange={(event) => setPaymentPhone(event.target.value)}
+                    placeholder="0712 345 678 or 254712345678"
+                    autoComplete="tel"
+                  />
+                </label>
+                <p className="customer-payment-hint">You will receive a payment request on your phone. Confirm the amount and business details before entering your M-Pesa PIN.</p>
+              </section>
+
+              <section className="dashboard-panel customer-payment-estimates">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2>Estimates ready for payment</h2>
+                    <p>Only accepted, unexpired estimates can be paid.</p>
+                  </div>
+                  <span className="customer-payment-count">{estimates.filter((estimate) => estimate.status === 'accepted' && (!estimate.valid_until || estimate.valid_until >= getTodayDate())).length} available</span>
+                </div>
+                {loading ? (
+                  <div className="dashboard-empty">Loading accepted estimates...</div>
+                ) : estimates.filter((estimate) => estimate.status === 'accepted' && (!estimate.valid_until || estimate.valid_until >= getTodayDate())).length === 0 ? (
+                  <div className="dashboard-empty">
+                    <ShieldCheck size={36} />
+                    <strong>No estimates ready for payment</strong>
+                    <span>Once you accept a valid workshop estimate, it will appear here.</span>
+                    <button className="dashboard-secondary-button" onClick={() => selectPage('estimates')}>Review estimates <ArrowRight size={16} /></button>
+                  </div>
+                ) : (
+                  <div className="customer-payment-estimate-list">
+                    {estimates.filter((estimate) => estimate.status === 'accepted' && (!estimate.valid_until || estimate.valid_until >= getTodayDate())).map((estimate) => {
+                      const relatedPayments = payments.filter((payment) => Number(payment.booking_id ?? payment.booking) === Number(estimate.booking_id));
+                      const paid = relatedPayments.some((payment) => payment.status === 'paid');
+                      const pending = relatedPayments.some((payment) => payment.status === 'pending');
+                      return (
+                        <article className="customer-payment-estimate-card" key={estimate.id}>
+                          <div className="customer-payment-estimate-info">
+                            <span className="dashboard-eyebrow">BOOKING #{estimate.booking_id}</span>
+                            <h3>{estimate.service_name || 'Vehicle service'}</h3>
+                            <p>{[estimate.vehicle_make, estimate.vehicle_model].filter(Boolean).join(' ')} · {estimate.vehicle_registration || 'Vehicle'}</p>
+                          </div>
+                          <div className="customer-payment-estimate-total">
+                            <span>Accepted estimate</span>
+                            <strong>{formatCurrency(estimate.total_amount)}</strong>
+                          </div>
+                          <div className="customer-payment-estimate-action">
+                            {paid ? (
+                              <span className="customer-payment-state paid"><Check size={15} /> Paid</span>
+                            ) : pending ? (
+                              <span className="customer-payment-state pending"><Clock3 size={15} /> Payment pending</span>
+                            ) : (
+                              <button className="dashboard-primary-button" onClick={() => handleMpesaPayment(estimate.booking_id)} disabled={payingBooking === estimate.booking_id}>
+                                <Smartphone size={16} /> {payingBooking === estimate.booking_id ? 'Sending prompt...' : 'Pay with M-Pesa'}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="dashboard-panel customer-payment-history">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2><Receipt size={20} /> Transaction history</h2>
+                    <p>Payment records and M-Pesa receipts associated with your bookings.</p>
+                  </div>
+                  <span className="customer-payment-count">{payments.length} records</span>
+                </div>
+                {paymentLoading && payments.length === 0 ? (
+                  <div className="dashboard-empty">Loading payment history...</div>
+                ) : payments.length === 0 ? (
+                  <div className="dashboard-empty">
+                    <Receipt size={36} />
+                    <strong>No transactions yet</strong>
+                    <span>Your payment attempts and completed transactions will appear here.</span>
+                  </div>
+                ) : (
+                  <div className="customer-payment-history-list">
+                    {payments.map((payment) => (
+                      <article className="customer-payment-history-row" key={payment.id}>
+                        <span className={`customer-payment-history-icon ${payment.status}`}><Smartphone size={20} /></span>
+                        <div className="customer-payment-history-main">
+                          <strong>Booking #{payment.booking_id ?? payment.booking} · {payment.service_name || 'Vehicle service'}</strong>
+                          <span>{payment.vehicle_registration || 'Vehicle'} · {payment.phone_number || 'Phone not recorded'}</span>
+                          <small>{payment.created_at ? new Date(payment.created_at).toLocaleString('en-KE') : 'Date not available'}{payment.mpesa_receipt_number ? ` · Receipt ${payment.mpesa_receipt_number}` : ''}</small>
+                        </div>
+                        <div className="customer-payment-history-meta">
+                          <strong>{formatCurrency(payment.amount)}</strong>
+                          <span className={`customer-payment-state ${payment.status}`}>{payment.status}</span>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
           )}
 
           {activePage === 'profile' && (
@@ -1102,13 +1255,13 @@ function BookingRow({ booking }) {
       </div>
       <div className="booking-row-main">
         <div className="booking-row-title">
-          <strong>Booking #{booking.id} Â· {booking.service_name}</strong>
+          <strong>Booking #{booking.id} Ã‚Â· {booking.service_name}</strong>
           <span className={`booking-status status-${booking.status}`}>
             {status}
           </span>
         </div>
         <span>
-          {booking.vehicle_make} {booking.vehicle_model} Â· {booking.vehicle_registration}
+          {booking.vehicle_make} {booking.vehicle_model} Ã‚Â· {booking.vehicle_registration}
         </span>
         <small>
           {formatDate(booking.preferred_date)} at {formatTime(booking.preferred_time)}
