@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import {
   ArrowDownLeft,
@@ -35,6 +34,8 @@ import {
   getServices,
   getBookings,
   createBooking,
+  getCustomerEstimates,
+  decideCustomerEstimate,
 } from './services/api';
 import './Dashboard.css';
 
@@ -144,6 +145,8 @@ function Dashboard({ customer, onLogout }) {
   const [vehicles, setVehicles] = useState([]);
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
+  const [estimates, setEstimates] = useState([]);
+  const [estimateAction, setEstimateAction] = useState(null);
   const [loading, setLoading] = useState(true);
   const [bookingLoading, setBookingLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -186,6 +189,15 @@ function Dashboard({ customer, onLogout }) {
     }
   };
 
+  const loadEstimates = async () => {
+    try {
+      const data = await getCustomerEstimates();
+      setEstimates(Array.isArray(data) ? data : data.results || []);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    }
+  };
+
   const loadDashboardData = async () => {
     setLoading(true);
     setError('');
@@ -194,6 +206,7 @@ function Dashboard({ customer, onLogout }) {
       loadVehicles(),
       loadServices(),
       loadBookings(),
+      loadEstimates(),
     ]);
 
     setLoading(false);
@@ -587,7 +600,7 @@ function Dashboard({ customer, onLogout }) {
                         <span className="vehicle-row-icon"><CarFront size={24} /></span>
                         <div className="vehicle-row-details">
                           <strong>{vehicle.make} {vehicle.model}</strong>
-                          <span>{vehicle.registration_number} · {vehicle.year}</span>
+                          <span>{vehicle.registration_number} Â· {vehicle.year}</span>
                         </div>
                         <span className="vehicle-row-color">{vehicle.color || 'Color not specified'}</span>
                         <button
@@ -744,7 +757,7 @@ function Dashboard({ customer, onLogout }) {
                           <option value="">Choose a registered vehicle</option>
                           {vehicles.map((vehicle) => (
                             <option key={vehicle.id} value={vehicle.id}>
-                              {vehicle.make} {vehicle.model} · {vehicle.registration_number}
+                              {vehicle.make} {vehicle.model} Â· {vehicle.registration_number}
                             </option>
                           ))}
                         </select>
@@ -887,7 +900,7 @@ function Dashboard({ customer, onLogout }) {
 
                 {!loading && sortedBookings.length > bookingsPerPage && (
                   <div className="dashboard-pagination">
-                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}–{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
+                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}â€“{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
                     <div>
                       <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
                       <strong>Page {bookingPage} of {totalBookingPages}</strong>
@@ -916,18 +929,77 @@ function Dashboard({ customer, onLogout }) {
           )}
 
           {activePage === 'estimates' && (
-            <section className="dashboard-coming-soon">
-              <span className="coming-soon-icon"><ShieldCheck size={31} /></span>
-              <span className="dashboard-eyebrow">SERVICE COSTS</span>
-              <h1>Estimates</h1>
-              <p>
-                Workshop estimates will appear here once the estimate review
-                and approval workflow is implemented.
-              </p>
-              <button className="dashboard-secondary-button" onClick={() => selectPage('bookings')}>
-                View my bookings <ArrowRight size={17} />
-              </button>
-            </section>
+            <>
+              <div className="dashboard-welcome">
+                <div>
+                  <span className="dashboard-eyebrow">SERVICE COSTS</span>
+                  <h1>My Estimates</h1>
+                  <p>Review workshop quotations and approve the work before it proceeds.</p>
+                </div>
+                <button className="dashboard-secondary-button" onClick={loadEstimates}>
+                  <RefreshCw size={15} /> Refresh estimates
+                </button>
+              </div>
+
+              {loading ? (
+                <section className="dashboard-panel dashboard-empty">Loading your estimates...</section>
+              ) : estimates.length === 0 ? (
+                <section className="dashboard-panel dashboard-empty">
+                  <ShieldCheck size={38} />
+                  <strong>No estimates available yet</strong>
+                  <span>When the workshop prepares a quotation for one of your bookings, it will appear here.</span>
+                  <button className="dashboard-secondary-button" onClick={() => selectPage('bookings')}>
+                    View my bookings <ArrowRight size={17} />
+                  </button>
+                </section>
+              ) : (
+                <div className="customer-estimate-list">
+                  {estimates.map((estimate) => {
+                    const expired = estimate.valid_until && estimate.valid_until < getTodayDate();
+                    const canRespond = estimate.status === 'pending' && !expired;
+                    return (
+                      <article className="customer-estimate-card" key={estimate.id}>
+                        <div className="customer-estimate-heading">
+                          <div>
+                            <span className="dashboard-eyebrow">BOOKING #{estimate.booking_id}</span>
+                            <h2>{estimate.service_name || 'Vehicle service'}</h2>
+                            <p>{[estimate.vehicle_make, estimate.vehicle_model].filter(Boolean).join(' ')} · {estimate.vehicle_registration || 'Vehicle'}</p>
+                          </div>
+                          <span className={`estimate-status ${estimate.status}`}>{estimate.status}</span>
+                        </div>
+                        {estimate.description && <p className="customer-estimate-description">{estimate.description}</p>}
+                        <div className="customer-estimate-breakdown">
+                          <div><span>Labour</span><strong>{formatCurrency(estimate.labour_cost)}</strong></div>
+                          <div><span>Parts</span><strong>{formatCurrency(estimate.parts_cost)}</strong></div>
+                          <div className="estimate-total"><span>Total estimate</span><strong>{formatCurrency(estimate.total_amount)}</strong></div>
+                        </div>
+                        <div className="customer-estimate-footer">
+                          <span>{estimate.valid_until ? `Valid until ${formatDate(estimate.valid_until)}` : 'No expiry date specified'}{expired ? ' · Expired' : ''}</span>
+                          {canRespond ? (
+                            <div className="estimate-response-actions">
+                              <button className="dashboard-secondary-button" disabled={estimateAction === estimate.id} onClick={async () => {
+                                setEstimateAction(estimate.id); setError(''); setSuccess('');
+                                try { await decideCustomerEstimate(estimate.id, 'rejected'); await loadEstimates(); setSuccess(`Estimate for booking #${estimate.booking_id} rejected.`); }
+                                catch (requestError) { setError(getErrorMessage(requestError)); }
+                                finally { setEstimateAction(null); }
+                              }}>Reject</button>
+                              <button className="dashboard-primary-button" disabled={estimateAction === estimate.id} onClick={async () => {
+                                setEstimateAction(estimate.id); setError(''); setSuccess('');
+                                try { await decideCustomerEstimate(estimate.id, 'accepted'); await loadEstimates(); setSuccess(`Estimate for booking #${estimate.booking_id} accepted.`); }
+                                catch (requestError) { setError(getErrorMessage(requestError)); }
+                                finally { setEstimateAction(null); }
+                              }}>{estimateAction === estimate.id ? 'Submitting...' : 'Accept estimate'}</button>
+                            </div>
+                          ) : (
+                            <span className="estimate-response-note">{expired ? 'This estimate has expired.' : `You ${estimate.status} this estimate.`}</span>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
 
           {activePage === 'payments' && (
@@ -1030,13 +1102,13 @@ function BookingRow({ booking }) {
       </div>
       <div className="booking-row-main">
         <div className="booking-row-title">
-          <strong>Booking #{booking.id} · {booking.service_name}</strong>
+          <strong>Booking #{booking.id} Â· {booking.service_name}</strong>
           <span className={`booking-status status-${booking.status}`}>
             {status}
           </span>
         </div>
         <span>
-          {booking.vehicle_make} {booking.vehicle_model} · {booking.vehicle_registration}
+          {booking.vehicle_make} {booking.vehicle_model} Â· {booking.vehicle_registration}
         </span>
         <small>
           {formatDate(booking.preferred_date)} at {formatTime(booking.preferred_time)}

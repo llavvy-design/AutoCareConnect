@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -24,7 +23,9 @@ import {
 } from 'lucide-react';
 import {
   getWorkshopBookings,
-  updateWorkshopBookingStatus
+  updateWorkshopBookingStatus,
+  createWorkshopEstimate,
+  updateWorkshopEstimate
 } from './services/api';
 import './WorkshopDashboard.css';
 
@@ -87,6 +88,9 @@ function WorkshopDashboard({ staff, onLogout }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [bookingPage, setBookingPage] = useState(1);
+  const [estimateBooking, setEstimateBooking] = useState(null);
+  const [estimateForm, setEstimateForm] = useState({ description: '', labour_cost: '', parts_cost: '', valid_until: '' });
+  const [savingEstimate, setSavingEstimate] = useState(false);
   const bookingsPerPage = 5;
 
   const loadBookings = useCallback(async (isRefresh = false) => {
@@ -157,6 +161,47 @@ function WorkshopDashboard({ staff, onLogout }) {
     (bookingPage - 1) * bookingsPerPage,
     bookingPage * bookingsPerPage
   );
+
+  const openEstimateEditor = (booking) => {
+    const estimate = booking.estimate;
+    setEstimateBooking(booking);
+    setEstimateForm({
+      description: estimate?.description || '',
+      labour_cost: estimate?.labour_cost ?? '',
+      parts_cost: estimate?.parts_cost ?? '',
+      valid_until: estimate?.valid_until || ''
+    });
+    setError('');
+    setSuccessMessage('');
+  };
+
+  const handleEstimateSubmit = async (event) => {
+    event.preventDefault();
+    if (!estimateBooking) return;
+    setSavingEstimate(true);
+    setError('');
+    setSuccessMessage('');
+    const payload = {
+      description: estimateForm.description.trim(),
+      labour_cost: estimateForm.labour_cost,
+      parts_cost: estimateForm.parts_cost,
+      valid_until: estimateForm.valid_until || null
+    };
+    try {
+      const savedEstimate = estimateBooking.estimate
+        ? await updateWorkshopEstimate(estimateBooking.id, payload)
+        : await createWorkshopEstimate(estimateBooking.id, payload);
+      setBookings((current) => current.map((booking) => booking.id === estimateBooking.id
+        ? { ...booking, estimate: savedEstimate, quoted_amount: savedEstimate.total_amount }
+        : booking));
+      setSuccessMessage(`Estimate for booking #${estimateBooking.id} saved successfully.`);
+      setEstimateBooking(null);
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || requestError.response?.data?.message || Object.values(requestError.response?.data || {}).flat().join(' ') || 'The estimate could not be saved.');
+    } finally {
+      setSavingEstimate(false);
+    }
+  };
 
   const handleStatusUpdate = async (bookingId, status) => {
     setUpdatingBooking(bookingId);
@@ -445,6 +490,11 @@ function WorkshopDashboard({ staff, onLogout }) {
                         <span className="workshop-detail-line">
                           Quote: {formatCurrency(booking.quoted_amount)}
                         </span>
+                        {booking.estimate && (
+                          <span className="workshop-detail-line">
+                            Estimate response: <strong>{booking.estimate.status}</strong>
+                          </span>
+                        )}
                       </div>
 
                       <div className="workshop-detail-group">
@@ -470,6 +520,15 @@ function WorkshopDashboard({ staff, onLogout }) {
                         Submitted {formatDate(booking.created_at?.slice(0, 10))}
                       </span>
 
+                      <div className="workshop-status-actions">
+                        <button
+                          className="workshop-status-button confirmed"
+                          onClick={() => openEstimateEditor(booking)}
+                          disabled={booking.estimate && booking.estimate.status !== 'pending'}
+                        >
+                          {booking.estimate ? 'Edit estimate' : 'Create estimate'}
+                        </button>
+                      </div>
                       {nextStatuses.length > 0 ? (
                         <div className="workshop-status-actions">
                           {nextStatuses.map((nextStatus) => (
@@ -502,7 +561,7 @@ function WorkshopDashboard({ staff, onLogout }) {
 
           {!loading && filteredBookings.length > bookingsPerPage && (
             <div className="workshop-pagination">
-              <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}–{Math.min(bookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
+              <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}â€“{Math.min(bookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
               <div>
                 <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
                 <strong>Page {bookingPage} of {totalBookingPages}</strong>
@@ -517,6 +576,34 @@ function WorkshopDashboard({ staff, onLogout }) {
           <span>Workshop management portal</span>
         </footer>
       </main>
+
+      {estimateBooking && (
+        <div className="workshop-estimate-backdrop" onMouseDown={() => !savingEstimate && setEstimateBooking(null)}>
+          <section className="workshop-estimate-modal" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="workshop-estimate-modal-heading">
+              <div>
+                <span className="workshop-eyebrow">BOOKING #{estimateBooking.id}</span>
+                <h2>{estimateBooking.estimate ? 'Update estimate' : 'Create estimate'}</h2>
+                <p>{estimateBooking.customer_name} · {estimateBooking.service_name}</p>
+              </div>
+              <button type="button" onClick={() => setEstimateBooking(null)} aria-label="Close estimate form">×</button>
+            </div>
+            <form onSubmit={handleEstimateSubmit} className="workshop-estimate-form">
+              <label>Work description<textarea rows={4} maxLength={2000} value={estimateForm.description} onChange={(event) => setEstimateForm((current) => ({ ...current, description: event.target.value }))} placeholder="Describe the recommended repairs or work..." /></label>
+              <div className="workshop-estimate-fields">
+                <label>Labour cost (KES)<input type="number" min="0" step="0.01" required value={estimateForm.labour_cost} onChange={(event) => setEstimateForm((current) => ({ ...current, labour_cost: event.target.value }))} /></label>
+                <label>Parts cost (KES)<input type="number" min="0" step="0.01" required value={estimateForm.parts_cost} onChange={(event) => setEstimateForm((current) => ({ ...current, parts_cost: event.target.value }))} /></label>
+                <label className="workshop-estimate-full">Valid until<input type="date" min={new Date().toLocaleDateString('en-CA')} value={estimateForm.valid_until} onChange={(event) => setEstimateForm((current) => ({ ...current, valid_until: event.target.value }))} /></label>
+              </div>
+              <div className="workshop-estimate-total"><span>Calculated estimate total</span><strong>KES {(Number(estimateForm.labour_cost || 0) + Number(estimateForm.parts_cost || 0)).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong><small>The backend recalculates and validates this total when saved.</small></div>
+              <div className="workshop-estimate-actions">
+                <button type="button" className="workshop-estimate-cancel" onClick={() => setEstimateBooking(null)} disabled={savingEstimate}>Cancel</button>
+                <button type="submit" className="workshop-estimate-save" disabled={savingEstimate}>{savingEstimate ? 'Saving...' : 'Save estimate'}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

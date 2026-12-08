@@ -1,4 +1,3 @@
-
 .workshop-shell {
   min-height: 100vh;
   display: flex;
@@ -1120,3 +1119,31 @@
     display: none;
   }
 }
+
+
+
+.workshop-estimate-backdrop { position: fixed; z-index: 1500; inset: 0; padding: 20px; display: grid; place-items: center; background: rgba(10, 20, 35, .58); }
+.workshop-estimate-modal { width: min(100%, 590px); max-height: 90dvh; overflow-y: auto; padding: 26px; border-radius: 14px; background: #fff; box-shadow: 0 22px 70px rgba(0,0,0,.2); }
+.workshop-estimate-modal-heading { display: flex; justify-content: space-between; gap: 15px; margin-bottom: 22px; }
+.workshop-estimate-modal-heading h2 { margin: 8px 0 5px; color: #1a2b41; font-size: 22px; }
+.workshop-estimate-modal-heading p { margin: 0; color: #8793a2; font-size: 11px; }
+.workshop-estimate-modal-heading > button { width: 34px; height: 34px; border: 1px solid #e1e6ec; border-radius: 8px; background: #fff; color: #657386; cursor: pointer; font-size: 22px; }
+.workshop-estimate-form { display: grid; gap: 17px; }
+.workshop-estimate-form label { display: grid; gap: 8px; color: #46536a; font-size: 11px; font-weight: 700; }
+.workshop-estimate-form input, .workshop-estimate-form textarea { width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid #dfe4ea; border-radius: 7px; outline: 0; background: #fff; color: #25334a; font: inherit; font-size: 12px; }
+.workshop-estimate-form input { height: 43px; }
+.workshop-estimate-form textarea { resize: vertical; line-height: 1.6; }
+.workshop-estimate-form input:focus, .workshop-estimate-form textarea:focus { border-color: #ed9866; box-shadow: 0 0 0 3px rgba(237,152,102,.12); }
+.workshop-estimate-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px; }
+.workshop-estimate-full { grid-column: 1 / -1; }
+.workshop-estimate-total { padding: 15px; border: 1px solid #f0dfd3; border-radius: 9px; background: #fff9f5; }
+.workshop-estimate-total span, .workshop-estimate-total strong, .workshop-estimate-total small { display: block; }
+.workshop-estimate-total span { color: #8490a0; font-size: 10px; }
+.workshop-estimate-total strong { margin: 7px 0; color: #df7435; font-size: 21px; }
+.workshop-estimate-total small { color: #929ba7; font-size: 10px; }
+.workshop-estimate-actions { display: flex; justify-content: flex-end; gap: 9px; padding-top: 15px; border-top: 1px solid #edf0f3; }
+.workshop-estimate-actions button { min-height: 40px; padding: 0 15px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; }
+.workshop-estimate-cancel { border: 1px solid #dfe4ea; background: #fff; color: #43516a; }
+.workshop-estimate-save { border: 1px solid #ed7b35; background: #ed7b35; color: #fff; }
+.workshop-estimate-actions button:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 520px) { .workshop-estimate-modal { padding: 20px; } .workshop-estimate-fields { grid-template-columns: 1fr; } .workshop-estimate-full { grid-column: auto; } .workshop-estimate-actions { flex-direction: column-reverse; } .workshop-estimate-actions button { width: 100%; } }

@@ -1,4 +1,3 @@
-
 import axios from 'axios';
 
 const API_BASE_URL = 'http://127.0.0.1:8000/api/';
@@ -129,6 +128,31 @@ export const loginWorkshopStaff = async (credentials) => {
     response.data.tokens.refresh
   );
 
+  return response.data;
+};
+
+export const getCustomerEstimates = async () => {
+  const response = await api.get('bookings/estimates/');
+  return response.data;
+};
+
+export const decideCustomerEstimate = async (id, status) => {
+  const response = await api.patch(`bookings/estimates/${id}/decision/`, { status });
+  return response.data;
+};
+
+export const getWorkshopEstimate = async (bookingId) => {
+  const response = await api.get(`bookings/workshop/${bookingId}/estimate/`);
+  return response.data;
+};
+
+export const createWorkshopEstimate = async (bookingId, estimateData) => {
+  const response = await api.post(`bookings/workshop/${bookingId}/estimate/`, estimateData);
+  return response.data;
+};
+
+export const updateWorkshopEstimate = async (bookingId, estimateData) => {
+  const response = await api.patch(`bookings/workshop/${bookingId}/estimate/`, estimateData);
   return response.data;
 };
 
