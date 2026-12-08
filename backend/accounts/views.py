@@ -1,7 +1,6 @@
 
 from django.contrib.auth import authenticate, get_user_model
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -91,6 +90,74 @@ class LoginView(APIView):
             {
                 "message": "Login successful.",
                 "customer": CustomerSerializer(authenticated_user).data,
+                "tokens": {
+                    "access": str(refresh.access_token),
+                    "refresh": str(refresh)
+                }
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class WorkshopLoginView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email = request.data.get("email", "").strip().lower()
+        password = request.data.get("password", "")
+
+        if not email or not password:
+            return Response(
+                {"message": "Email and password are required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            user = User.objects.get(email__iexact=email)
+        except User.DoesNotExist:
+            return Response(
+                {"message": "Invalid email or password."},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+
+        authenticated_user = authenticate(
+            request,
+            username=user.username,
+            password=password
+        )
+
+        if authenticated_user is None or not authenticated_user.is_active:
+            return Response(
+                {"message": "Invalid email or password."},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+
+        is_workshop_staff = (
+            authenticated_user.is_superuser
+            or authenticated_user.groups.filter(
+                name="Workshop Staff"
+            ).exists()
+        )
+
+        if not is_workshop_staff:
+            return Response(
+                {
+                    "message": "This account is not authorised to access the workshop portal."
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        refresh = RefreshToken.for_user(authenticated_user)
+
+        return Response(
+            {
+                "message": "Workshop staff login successful.",
+                "staff": {
+                    "id": authenticated_user.id,
+                    "full_name": authenticated_user.get_full_name(),
+                    "email": authenticated_user.email,
+                    "is_superuser": authenticated_user.is_superuser
+                },
                 "tokens": {
                     "access": str(refresh.access_token),
                     "refresh": str(refresh)
