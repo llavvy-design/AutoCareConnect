@@ -1,3 +1,230 @@
-from django.shortcuts import render
+from decimal import Decimal, InvalidOperation
 
-# Create your views here.
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import generics, status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.permissions import IsWorkshopStaff
+from bookings.models import Booking, Estimate
+
+from .models import Payment
+from .serializers import PaymentSerializer, STKPushRequestSerializer
+from .services import (
+    DarajaError,
+    initiate_stk_push,
+    normalize_phone_number,
+    parse_mpesa_transaction_date,
+)
+
+
+class StartSTKPushView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        request_serializer = STKPushRequestSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+
+        booking = get_object_or_404(
+            Booking.objects.select_related("customer").prefetch_related("estimate"),
+            pk=request_serializer.validated_data["booking_id"],
+            customer=request.user
+        )
+
+        try:
+            estimate = booking.estimate
+        except Estimate.DoesNotExist:
+            return Response(
+                {"detail": "This booking does not have an estimate yet."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if estimate.status != Estimate.Status.ACCEPTED:
+            return Response(
+                {"detail": "You must accept the estimate before making a payment."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if estimate.valid_until and estimate.valid_until < timezone.localdate():
+            return Response(
+                {"detail": "This estimate has expired."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        amount = Decimal(estimate.total_amount)
+
+        if amount <= 0:
+            return Response(
+                {"detail": "The estimate amount must be greater than zero."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if amount != amount.to_integral_value():
+            return Response(
+                {"detail": "The estimate must be in whole Kenyan shillings for M-Pesa STK Push."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if Payment.objects.filter(
+            booking=booking,
+            status=Payment.Status.PENDING
+        ).exists():
+            return Response(
+                {"detail": "A payment request is already pending for this booking."},
+                status=status.HTTP_409_CONFLICT
+            )
+
+        payment = Payment.objects.create(
+            booking=booking,
+            customer=request.user,
+            amount=amount,
+            method=Payment.Method.MPESA,
+            status=Payment.Status.PENDING,
+            phone_number=request_serializer.validated_data["phone_number"]
+        )
+
+        try:
+            daraja_result = initiate_stk_push(payment)
+        except DarajaError as error:
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=["status", "updated_at"])
+            return Response(
+                {"detail": str(error), "payment": PaymentSerializer(payment).data},
+                status=status.HTTP_502_BAD_GATEWAY
+            )
+
+        return Response(
+            {
+                "message": "M-Pesa payment prompt sent. Complete the prompt on your phone.",
+                "payment": PaymentSerializer(payment).data,
+                "merchant_request_id": daraja_result.get("MerchantRequestID"),
+                "checkout_request_id": daraja_result.get("CheckoutRequestID"),
+                "customer_message": daraja_result.get("CustomerMessage", "")
+            },
+            status=status.HTTP_202_ACCEPTED
+        )
+
+
+class CustomerPaymentListView(generics.ListAPIView):
+    serializer_class = PaymentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Payment.objects.filter(
+            customer=self.request.user
+        ).select_related("booking", "booking__service", "booking__vehicle")
+
+
+class CustomerPaymentDetailView(generics.RetrieveAPIView):
+    serializer_class = PaymentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Payment.objects.filter(
+            customer=self.request.user
+        ).select_related("booking", "booking__service", "booking__vehicle")
+
+
+class WorkshopPaymentListView(generics.ListAPIView):
+    serializer_class = PaymentSerializer
+    permission_classes = [IsAuthenticated, IsWorkshopStaff]
+
+    def get_queryset(self):
+        return Payment.objects.select_related(
+            "customer",
+            "booking",
+            "booking__service",
+            "booking__vehicle"
+        )
+
+
+class MpesaCallbackView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        callback = request.data.get("Body", {}).get("stkCallback", {})
+        checkout_request_id = callback.get("CheckoutRequestID")
+        result_code = callback.get("ResultCode")
+
+        if not checkout_request_id or result_code is None:
+            return Response(
+                {"Result": "Invalid callback payload"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        with transaction.atomic():
+            payment = Payment.objects.select_for_update().filter(
+                checkout_request_id=checkout_request_id
+            ).first()
+
+            if payment is None:
+                return Response(
+                    {"Result": "Payment not found"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            if payment.status in [Payment.Status.PAID, Payment.Status.CANCELLED]:
+                return Response({"Result": "Callback already processed"})
+
+            if str(result_code) != "0":
+                payment.status = Payment.Status.CANCELLED
+                payment.save(update_fields=["status", "updated_at"])
+                return Response({"Result": "Payment was not completed"})
+
+            items = callback.get("CallbackMetadata", {}).get("Item", [])
+            metadata = {
+                item.get("Name"): item.get("Value")
+                for item in items
+                if isinstance(item, dict) and item.get("Name")
+            }
+
+            receipt = metadata.get("MpesaReceiptNumber")
+            try:
+                received_amount = Decimal(str(metadata.get("Amount")))
+            except (InvalidOperation, TypeError, ValueError):
+                received_amount = None
+
+            if not receipt or received_amount != payment.amount:
+                payment.status = Payment.Status.FAILED
+                payment.save(update_fields=["status", "updated_at"])
+                return Response({"Result": "Payment details could not be verified"})
+
+            callback_phone = metadata.get("PhoneNumber")
+            if callback_phone:
+                try:
+                    phone_matches = (
+                        normalize_phone_number(callback_phone)
+                        == normalize_phone_number(payment.phone_number)
+                    )
+                except ValueError:
+                    phone_matches = False
+
+                if not phone_matches:
+                    payment.status = Payment.Status.FAILED
+                    payment.save(update_fields=["status", "updated_at"])
+                    return Response({"Result": "Payment phone number did not match"})
+
+            if Payment.objects.filter(
+                mpesa_receipt_number=receipt
+            ).exclude(pk=payment.pk).exists():
+                payment.status = Payment.Status.FAILED
+                payment.save(update_fields=["status", "updated_at"])
+                return Response({"Result": "Receipt number has already been used"})
+
+            payment.status = Payment.Status.PAID
+            payment.mpesa_receipt_number = str(receipt)[:30]
+            payment.transaction_date = parse_mpesa_transaction_date(
+                metadata.get("TransactionDate")
+            )
+            payment.save(update_fields=[
+                "status",
+                "mpesa_receipt_number",
+                "transaction_date",
+                "updated_at"
+            ])
+
+        return Response({"Result": "Success"})
