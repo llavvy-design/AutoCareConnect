@@ -8,7 +8,6 @@ import {
   CarFront,
   Check,
   ChevronRight,
-  CircleUserRound,
   Clock3,
   LayoutDashboard,
   LogOut,
@@ -20,12 +19,19 @@ import {
   Wrench,
   X,
   Pencil,
+  ClipboardList,
+  CircleCheck,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import {
   getVehicles,
   createVehicle,
   updateVehicle,
   deleteVehicle,
+  getServices,
+  getBookings,
+  createBooking,
 } from './services/api';
 import './Dashboard.css';
 
@@ -46,6 +52,22 @@ const initialVehicle = {
   color: '',
 };
 
+const initialBooking = {
+  vehicle: '',
+  service: '',
+  preferred_date: '',
+  preferred_time: '',
+  issue_description: '',
+};
+
+const bookingStatuses = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  in_progress: 'In Progress',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
+
 function getErrorMessage(error) {
   const data = error.response?.data;
 
@@ -57,42 +79,122 @@ function getErrorMessage(error) {
     return data.detail;
   }
 
+  if (typeof data.message === 'string') {
+    return data.message;
+  }
+
   return Object.entries(data)
     .map(([field, value]) => {
-      const message = Array.isArray(value) ? value.join(' ') : String(value);
+      const message = Array.isArray(value)
+        ? value.join(' ')
+        : typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value);
+
       return `${field.replaceAll('_', ' ')}: ${message}`;
     })
     .join(' ');
 }
 
+function formatDate(value) {
+  if (!value) return 'Not specified';
+
+  return new Date(`${value}T00:00:00`).toLocaleDateString('en-KE', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatTime(value) {
+  if (!value) return 'Time not specified';
+
+  const [hours, minutes] = value.split(':');
+  const date = new Date();
+  date.setHours(Number(hours), Number(minutes), 0, 0);
+
+  return date.toLocaleTimeString('en-KE', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatCurrency(value) {
+  if (value === null || value === undefined || value === '') {
+    return 'Awaiting quotation';
+  }
+
+  return `KES ${Number(value).toLocaleString('en-KE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function getTodayDate() {
+  const now = new Date();
+  const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return localDate.toISOString().split('T')[0];
+}
+
 function Dashboard({ customer, onLogout }) {
   const [activePage, setActivePage] = useState('overview');
   const [vehicles, setVehicles] = useState([]);
+  const [services, setServices] = useState([]);
+  const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [bookingLoading, setBookingLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState(null);
   const [vehicleForm, setVehicleForm] = useState(initialVehicle);
+  const [bookingForm, setBookingForm] = useState(initialBooking);
   const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [selectedBooking, setSelectedBooking] = useState(null);
 
   const loadVehicles = async () => {
-    setLoading(true);
-    setError('');
-
     try {
       const data = await getVehicles();
       setVehicles(Array.isArray(data) ? data : []);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
-    } finally {
-      setLoading(false);
     }
   };
 
+  const loadServices = async () => {
+    try {
+      const data = await getServices();
+      setServices(Array.isArray(data) ? data : []);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    }
+  };
+
+  const loadBookings = async () => {
+    try {
+      const data = await getBookings();
+      setBookings(Array.isArray(data) ? data : []);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    }
+  };
+
+  const loadDashboardData = async () => {
+    setLoading(true);
+    setError('');
+
+    await Promise.all([
+      loadVehicles(),
+      loadServices(),
+      loadBookings(),
+    ]);
+
+    setLoading(false);
+  };
+
   useEffect(() => {
-    loadVehicles();
+    loadDashboardData();
   }, []);
 
   const openAddVehicle = () => {
@@ -166,9 +268,7 @@ function Dashboard({ customer, onLogout }) {
       `Are you sure you want to remove ${vehicle.make} ${vehicle.model} (${vehicle.registration_number})?`
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     setError('');
     setSuccess('');
@@ -184,16 +284,91 @@ function Dashboard({ customer, onLogout }) {
     }
   };
 
+  const openBookingForm = () => {
+    setBookingForm(initialBooking);
+    setError('');
+    setSuccess('');
+    setActivePage('bookings');
+    setSelectedBooking(null);
+  };
+
+  const updateBookingForm = (event) => {
+    const { name, value } = event.target;
+
+    setBookingForm((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  };
+
+  const handleBookingSubmit = async (event) => {
+    event.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (!vehicles.length) {
+      setError('Please register a vehicle before booking a service.');
+      return;
+    }
+
+    if (!services.length) {
+      setError('There are currently no services available for booking.');
+      return;
+    }
+
+    setBookingLoading(true);
+
+    const payload = {
+      vehicle: Number(bookingForm.vehicle),
+      service: Number(bookingForm.service),
+      preferred_date: bookingForm.preferred_date,
+      preferred_time: bookingForm.preferred_time,
+      issue_description: bookingForm.issue_description.trim(),
+    };
+
+    try {
+      const createdBooking = await createBooking(payload);
+      setBookingForm(initialBooking);
+      await loadBookings();
+      setSuccess(`Your booking #${createdBooking.id} has been submitted successfully.`);
+      setSelectedBooking(createdBooking);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setBookingLoading(false);
+    }
+  };
+
   const selectPage = (page) => {
     setActivePage(page);
     setMobileSidebar(false);
     setError('');
+    setSuccess('');
+    setSelectedBooking(null);
   };
 
   const firstName = customer.full_name?.trim().split(' ')[0] || 'Customer';
 
   const currentPage = navigation.find(
     (item) => item.id === activePage
+  );
+
+  const CurrentPageIcon = currentPage?.icon;
+
+  const pendingBookings = bookings.filter(
+    (booking) => booking.status === 'pending'
+  ).length;
+
+  const activeBookings = bookings.filter(
+    (booking) => booking.status === 'in_progress'
+  ).length;
+
+  const selectedService = services.find(
+    (service) => String(service.id) === String(bookingForm.service)
+  );
+
+  const sortedBookings = [...bookings].sort(
+    (a, b) => new Date(b.created_at) - new Date(a.created_at)
   );
 
   return (
@@ -274,8 +449,12 @@ function Dashboard({ customer, onLogout }) {
           </div>
 
           <div className="dashboard-topbar-right">
-            <button className="dashboard-notification" aria-label="Notifications">
-              <Bell size={19} />
+            <button
+              className="dashboard-notification"
+              aria-label="Refresh dashboard"
+              onClick={loadDashboardData}
+            >
+              <RefreshCw size={17} />
             </button>
             <div className="dashboard-user">
               <span className="dashboard-avatar">
@@ -290,6 +469,20 @@ function Dashboard({ customer, onLogout }) {
         </header>
 
         <div className="dashboard-content">
+          {error && (
+            <div className="dashboard-alert error">
+              <AlertCircle size={17} />
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="dashboard-alert success">
+              <Check size={17} />
+              {success}
+            </div>
+          )}
+
           {activePage === 'overview' && (
             <>
               <div className="dashboard-welcome">
@@ -298,9 +491,9 @@ function Dashboard({ customer, onLogout }) {
                   <h1>Welcome back, {firstName}.</h1>
                   <p>Here's an overview of your vehicle care activity.</p>
                 </div>
-                <button className="dashboard-primary-button" onClick={openAddVehicle}>
-                  <Plus size={18} />
-                  Add Vehicle
+                <button className="dashboard-primary-button" onClick={openBookingForm}>
+                  <CalendarDays size={18} />
+                  Book a Service
                 </button>
               </div>
 
@@ -315,22 +508,22 @@ function Dashboard({ customer, onLogout }) {
                 <article className="dashboard-stat-card">
                   <span className="stat-icon navy"><CalendarDays size={22} /></span>
                   <span className="stat-label">My Bookings</span>
-                  <strong>0</strong>
+                  <strong>{bookings.length}</strong>
                   <small>Service requests</small>
                 </article>
 
                 <article className="dashboard-stat-card">
                   <span className="stat-icon green"><Wrench size={22} /></span>
                   <span className="stat-label">Active Services</span>
-                  <strong>0</strong>
-                  <small>Vehicles in workshop</small>
+                  <strong>{activeBookings}</strong>
+                  <small>Currently in progress</small>
                 </article>
 
                 <article className="dashboard-stat-card">
                   <span className="stat-icon purple"><ShieldCheck size={22} /></span>
-                  <span className="stat-label">Pending Estimates</span>
-                  <strong>0</strong>
-                  <small>Awaiting your review</small>
+                  <span className="stat-label">Pending Bookings</span>
+                  <strong>{pendingBookings}</strong>
+                  <small>Awaiting workshop review</small>
                 </article>
               </div>
 
@@ -379,6 +572,37 @@ function Dashboard({ customer, onLogout }) {
                 )}
               </section>
 
+              <section className="dashboard-panel">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2>Recent Bookings</h2>
+                    <p>Your latest service requests.</p>
+                  </div>
+                  <button className="dashboard-text-button" onClick={() => selectPage('bookings')}>
+                    View bookings <ArrowRight size={16} />
+                  </button>
+                </div>
+
+                {loading ? (
+                  <div className="dashboard-empty">Loading your bookings...</div>
+                ) : bookings.length === 0 ? (
+                  <div className="dashboard-empty">
+                    <CalendarDays size={34} />
+                    <strong>No bookings yet</strong>
+                    <span>Your service requests will appear here after you make a booking.</span>
+                    <button className="dashboard-primary-button" onClick={openBookingForm}>
+                      <Plus size={17} /> Book your first service
+                    </button>
+                  </div>
+                ) : (
+                  <div className="dashboard-booking-list">
+                    {sortedBookings.slice(0, 3).map((booking) => (
+                      <BookingRow key={booking.id} booking={booking} />
+                    ))}
+                  </div>
+                )}
+              </section>
+
               <section className="dashboard-panel dashboard-next-panel">
                 <div className="dashboard-panel-heading">
                   <div>
@@ -392,9 +616,9 @@ function Dashboard({ customer, onLogout }) {
                     <span><strong>Manage vehicles</strong><small>Add or update your vehicles</small></span>
                     <ArrowRight size={17} />
                   </button>
-                  <button onClick={() => selectPage('bookings')}>
+                  <button onClick={openBookingForm}>
                     <CalendarDays size={21} />
-                    <span><strong>Book a service</strong><small>Service booking will be available in the next phase</small></span>
+                    <span><strong>Book a service</strong><small>Choose a vehicle, service and appointment</small></span>
                     <ArrowRight size={17} />
                   </button>
                 </div>
@@ -414,9 +638,6 @@ function Dashboard({ customer, onLogout }) {
                   <Plus size={18} /> Add Vehicle
                 </button>
               </div>
-
-              {success && <div className="dashboard-alert success"><Check size={17} />{success}</div>}
-              {error && <div className="dashboard-alert error">{error}</div>}
 
               {loading ? (
                 <div className="dashboard-panel dashboard-empty">Loading your vehicles...</div>
@@ -461,17 +682,256 @@ function Dashboard({ customer, onLogout }) {
             </>
           )}
 
-          {activePage !== 'overview' && activePage !== 'vehicles' && (
+          {activePage === 'bookings' && (
+            <>
+              <div className="dashboard-welcome">
+                <div>
+                  <span className="dashboard-eyebrow">SERVICE APPOINTMENTS</span>
+                  <h1>My Bookings</h1>
+                  <p>Request a service and keep track of your appointments.</p>
+                </div>
+                <button className="dashboard-primary-button" onClick={openBookingForm}>
+                  <Plus size={18} /> Book a Service
+                </button>
+              </div>
+
+              <section className="dashboard-panel booking-form-panel">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2>Request a service</h2>
+                    <p>Choose your vehicle and the service you need.</p>
+                  </div>
+                  <CalendarDays size={24} className="booking-heading-icon" />
+                </div>
+
+                {!vehicles.length ? (
+                  <div className="dashboard-empty">
+                    <CarFront size={36} />
+                    <strong>You need to register a vehicle first</strong>
+                    <span>Add a vehicle to your garage before requesting a service.</span>
+                    <button className="dashboard-primary-button" onClick={() => selectPage('vehicles')}>
+                      <Plus size={17} /> Go to My Vehicles
+                    </button>
+                  </div>
+                ) : !services.length ? (
+                  <div className="dashboard-empty">
+                    <Wrench size={36} />
+                    <strong>No services are currently available</strong>
+                    <span>Please check again later.</span>
+                  </div>
+                ) : (
+                  <form className="booking-form" onSubmit={handleBookingSubmit}>
+                    <div className="booking-form-grid">
+                      <label>
+                        Select your vehicle
+                        <select
+                          name="vehicle"
+                          value={bookingForm.vehicle}
+                          onChange={updateBookingForm}
+                          required
+                        >
+                          <option value="">Choose a registered vehicle</option>
+                          {vehicles.map((vehicle) => (
+                            <option key={vehicle.id} value={vehicle.id}>
+                              {vehicle.make} {vehicle.model} · {vehicle.registration_number}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Select a service
+                        <select
+                          name="service"
+                          value={bookingForm.service}
+                          onChange={updateBookingForm}
+                          required
+                        >
+                          <option value="">Choose a service</option>
+                          {services.map((service) => (
+                            <option key={service.id} value={service.id}>
+                              {service.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Preferred date
+                        <input
+                          type="date"
+                          name="preferred_date"
+                          min={getTodayDate()}
+                          value={bookingForm.preferred_date}
+                          onChange={updateBookingForm}
+                          required
+                        />
+                      </label>
+
+                      <label>
+                        Preferred time
+                        <input
+                          type="time"
+                          name="preferred_time"
+                          value={bookingForm.preferred_time}
+                          onChange={updateBookingForm}
+                          required
+                        />
+                      </label>
+
+                      <label className="booking-form-full">
+                        Describe the issue or service needed
+                        <textarea
+                          name="issue_description"
+                          value={bookingForm.issue_description}
+                          onChange={updateBookingForm}
+                          placeholder="Tell us about the issue you are experiencing or any specific service you need..."
+                          rows={4}
+                          required
+                          maxLength={2000}
+                        />
+                        <span className="booking-character-count">
+                          {bookingForm.issue_description.length}/2000 characters
+                        </span>
+                      </label>
+                    </div>
+
+                    {selectedService && (
+                      <div className="booking-service-summary">
+                        <div>
+                          <span className="dashboard-eyebrow">SELECTED SERVICE</span>
+                          <strong>{selectedService.name}</strong>
+                          <p>{selectedService.description}</p>
+                        </div>
+                        <div className="booking-service-price">
+                          <strong>{formatCurrency(selectedService.base_price)}</strong>
+                          <span><Clock3 size={14} /> About {selectedService.estimated_duration_hours} hour(s)</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="booking-form-footer">
+                      <p>Your request will be submitted as pending until the workshop reviews it.</p>
+                      <button
+                        type="submit"
+                        className="dashboard-primary-button"
+                        disabled={bookingLoading}
+                      >
+                        {bookingLoading ? 'Submitting request...' : 'Submit Booking'}
+                        {!bookingLoading && <ArrowRight size={17} />}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+
+              {selectedBooking && (
+                <section className="dashboard-panel booking-confirmation">
+                  <div className="booking-confirmation-icon">
+                    <CircleCheck size={30} />
+                  </div>
+                  <div>
+                    <span className="dashboard-eyebrow">BOOKING REQUEST SUBMITTED</span>
+                    <h2>Booking #{selectedBooking.id} received</h2>
+                    <p>
+                      Your request for {selectedBooking.service_name} has been recorded.
+                      The workshop will review your appointment request.
+                    </p>
+                  </div>
+                  <button
+                    className="dashboard-secondary-button"
+                    onClick={() => setSelectedBooking(null)}
+                  >
+                    Dismiss
+                  </button>
+                </section>
+              )}
+
+              <section className="dashboard-panel">
+                <div className="dashboard-panel-heading">
+                  <div>
+                    <h2>Booking history</h2>
+                    <p>All service requests submitted under your account.</p>
+                  </div>
+                  <button className="dashboard-text-button" onClick={loadBookings}>
+                    <RefreshCw size={15} /> Refresh
+                  </button>
+                </div>
+
+                {loading ? (
+                  <div className="dashboard-empty">Loading your bookings...</div>
+                ) : bookings.length === 0 ? (
+                  <div className="dashboard-empty">
+                    <ClipboardList size={38} />
+                    <strong>No booking history yet</strong>
+                    <span>Your submitted service requests will appear here.</span>
+                  </div>
+                ) : (
+                  <div className="dashboard-booking-list">
+                    {sortedBookings.map((booking) => (
+                      <BookingRow key={booking.id} booking={booking} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {activePage === 'tracking' && (
             <section className="dashboard-coming-soon">
-              <span className="coming-soon-icon">
-                {currentPage?.icon && <currentPage.icon size={31} />}
-              </span>
-              <span className="dashboard-eyebrow">COMING IN THE NEXT IMPLEMENTATION PHASE</span>
-              <h1>{currentPage?.label || 'Profile & Settings'}</h1>
+              <span className="coming-soon-icon"><Clock3 size={31} /></span>
+              <span className="dashboard-eyebrow">SERVICE WORKFLOW</span>
+              <h1>Service Tracking</h1>
               <p>
-                This section is part of the AutoCare Connect customer portal.
-                Its functionality will be connected as we implement the booking,
-                workshop, estimates and payment modules.
+                Your booking requests are available in My Bookings. Workshop
+                progress tracking will be connected when the workshop management
+                workflow is implemented.
+              </p>
+              <button className="dashboard-secondary-button" onClick={() => selectPage('bookings')}>
+                View my bookings <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+
+          {activePage === 'estimates' && (
+            <section className="dashboard-coming-soon">
+              <span className="coming-soon-icon"><ShieldCheck size={31} /></span>
+              <span className="dashboard-eyebrow">SERVICE COSTS</span>
+              <h1>Estimates</h1>
+              <p>
+                Workshop estimates will appear here once the estimate review
+                and approval workflow is implemented.
+              </p>
+              <button className="dashboard-secondary-button" onClick={() => selectPage('bookings')}>
+                View my bookings <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+
+          {activePage === 'payments' && (
+            <section className="dashboard-coming-soon">
+              <span className="coming-soon-icon"><ArrowDownLeft size={31} /></span>
+              <span className="dashboard-eyebrow">PAYMENT HISTORY</span>
+              <h1>Payments</h1>
+              <p>
+                Payment history and M-Pesa transactions will appear here when
+                the payment integration is implemented.
+              </p>
+              <button className="dashboard-secondary-button" onClick={() => selectPage('overview')}>
+                Return to overview <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+
+          {activePage === 'profile' && (
+            <section className="dashboard-coming-soon">
+              <span className="coming-soon-icon"><Settings size={31} /></span>
+              <span className="dashboard-eyebrow">ACCOUNT INFORMATION</span>
+              <h1>Profile & Settings</h1>
+              <p>
+                <strong>{customer.full_name}</strong><br />
+                {customer.email}<br />
+                {customer.phone_number || 'No phone number provided'}
               </p>
               <button className="dashboard-secondary-button" onClick={() => selectPage('overview')}>
                 Return to overview <ArrowRight size={17} />
@@ -535,6 +995,36 @@ function Dashboard({ customer, onLogout }) {
         </div>
       )}
     </div>
+  );
+}
+
+function BookingRow({ booking }) {
+  const status = bookingStatuses[booking.status] || booking.status;
+
+  return (
+    <article className="dashboard-booking-row">
+      <div className="booking-row-icon">
+        <CalendarDays size={22} />
+      </div>
+      <div className="booking-row-main">
+        <div className="booking-row-title">
+          <strong>Booking #{booking.id} · {booking.service_name}</strong>
+          <span className={`booking-status status-${booking.status}`}>
+            {status}
+          </span>
+        </div>
+        <span>
+          {booking.vehicle_make} {booking.vehicle_model} · {booking.vehicle_registration}
+        </span>
+        <small>
+          {formatDate(booking.preferred_date)} at {formatTime(booking.preferred_time)}
+        </small>
+      </div>
+      <div className="booking-row-amount">
+        <strong>{formatCurrency(booking.quoted_amount ?? booking.service_base_price)}</strong>
+        <small>{booking.quoted_amount ? 'Workshop quotation' : 'Catalogue base price'}</small>
+      </div>
+    </article>
   );
 }
 
