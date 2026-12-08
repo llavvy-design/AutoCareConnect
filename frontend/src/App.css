@@ -1192,3 +1192,107 @@
     padding: 28px 22px;
   }
 }
+
+
+.booking-card {
+  box-sizing: border-box;
+}
+
+.booking-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.booking-field {
+  box-sizing: border-box;
+  display: grid !important;
+  grid-template-columns: 22px minmax(0, 1fr) 17px;
+  align-items: center !important;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 15px !important;
+  margin: 0;
+  overflow: hidden;
+}
+
+.booking-field > svg:first-child {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+  justify-self: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.booking-field select,
+.booking-field input {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: none;
+  background: transparent;
+  color: #26384f;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: normal;
+  transform: none;
+}
+
+.booking-field select {
+  appearance: none;
+  cursor: pointer;
+}
+
+.booking-field input[type="date"] {
+  cursor: pointer;
+}
+
+.booking-field .field-chevron {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  justify-self: center;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.booking-field input::placeholder {
+  color: #8995a3;
+  opacity: 1;
+}
+
+.booking-field:focus-within {
+  border-color: #ed9866;
+  box-shadow: 0 0 0 3px rgba(237, 152, 102, 0.12);
+}
+
+.booking-field select:focus,
+.booking-field input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.booking-form .availability-button {
+  min-height: 54px;
+  margin-top: 2px;
+}
+
+.booking-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}

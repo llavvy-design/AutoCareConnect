@@ -24,6 +24,8 @@ const saveTokens = (access, refresh) => {
 export const logoutCustomer = () => {
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
+  localStorage.removeItem('accountType');
+  localStorage.removeItem('workshopStaff');
 };
 
 api.interceptors.request.use((config) => {
@@ -45,6 +47,7 @@ api.interceptors.response.use(
     const isAuthenticationRequest =
       requestUrl.includes('accounts/login/') ||
       requestUrl.includes('accounts/register/') ||
+      requestUrl.includes('accounts/workshop/login/') ||
       requestUrl.includes('accounts/token/refresh/');
 
     if (
@@ -115,6 +118,34 @@ export const loginCustomer = async (credentials) => {
   return response.data;
 };
 
+export const loginWorkshopStaff = async (credentials) => {
+  const response = await api.post(
+    'accounts/workshop/login/',
+    credentials
+  );
+
+  saveTokens(
+    response.data.tokens.access,
+    response.data.tokens.refresh
+  );
+
+  return response.data;
+};
+
+export const getWorkshopBookings = async () => {
+  const response = await api.get('bookings/workshop/');
+  return response.data;
+};
+
+export const updateWorkshopBookingStatus = async (id, status) => {
+  const response = await api.patch(
+    `bookings/workshop/${id}/status/`,
+    { status }
+  );
+
+  return response.data;
+};
+
 export const getCurrentCustomer = async () => {
   const response = await api.get('accounts/me/');
   return response.data.customer;
@@ -131,7 +162,11 @@ export const createVehicle = async (vehicleData) => {
 };
 
 export const updateVehicle = async (id, vehicleData) => {
-  const response = await api.patch(`vehicles/${id}/`, vehicleData);
+  const response = await api.patch(
+    `vehicles/${id}/`,
+    vehicleData
+  );
+
   return response.data;
 };
 

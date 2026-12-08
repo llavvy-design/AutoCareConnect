@@ -1,0 +1,524 @@
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  Clock3,
+  LogOut,
+  RefreshCw,
+  Search,
+  UserRound,
+  Wrench,
+  XCircle,
+  CarFront,
+  Phone,
+  Mail,
+  ClipboardList,
+  AlertCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronLeft,
+  ChevronRight
+} from 'lucide-react';
+import {
+  getWorkshopBookings,
+  updateWorkshopBookingStatus
+} from './services/api';
+import './WorkshopDashboard.css';
+
+const statusLabels = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  in_progress: 'In progress',
+  completed: 'Completed',
+  cancelled: 'Cancelled'
+};
+
+const allowedTransitions = {
+  pending: ['confirmed', 'cancelled'],
+  confirmed: ['in_progress', 'cancelled'],
+  in_progress: ['completed'],
+  completed: [],
+  cancelled: []
+};
+
+const formatDate = (value) => {
+  if (!value) return 'Not specified';
+
+  return new Date(`${value}T00:00:00`).toLocaleDateString('en-KE', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+};
+
+const formatTime = (value) => {
+  if (!value) return 'Not specified';
+
+  const [hours, minutes] = value.split(':');
+  const date = new Date();
+  date.setHours(Number(hours), Number(minutes), 0, 0);
+
+  return date.toLocaleTimeString('en-KE', {
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+};
+
+const formatCurrency = (value) => {
+  if (value === null || value === undefined || value === '') {
+    return 'Not quoted';
+  }
+
+  return `KES ${Number(value).toLocaleString('en-KE')}`;
+};
+
+function WorkshopDashboard({ staff, onLogout }) {
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [updatingBooking, setUpdatingBooking] = useState(null);
+  const [successMessage, setSuccessMessage] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [bookingPage, setBookingPage] = useState(1);
+  const bookingsPerPage = 5;
+
+  const loadBookings = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    setError('');
+
+    try {
+      const data = await getWorkshopBookings();
+      setBookings(Array.isArray(data) ? data : data.results || []);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail ||
+        requestError.response?.data?.message ||
+        'Unable to load workshop bookings. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBookings();
+  }, [loadBookings]);
+
+  const counts = useMemo(() => ({
+    total: bookings.length,
+    pending: bookings.filter((booking) => booking.status === 'pending').length,
+    active: bookings.filter((booking) =>
+      ['confirmed', 'in_progress'].includes(booking.status)
+    ).length,
+    completed: bookings.filter((booking) => booking.status === 'completed').length
+  }), [bookings]);
+
+  const filteredBookings = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+
+    return bookings.filter((booking) => {
+      const matchesStatus =
+        statusFilter === 'all' || booking.status === statusFilter;
+
+      const searchableText = [
+        booking.id,
+        booking.customer_name,
+        booking.customer_email,
+        booking.customer_phone,
+        booking.vehicle_registration,
+        booking.vehicle_make,
+        booking.vehicle_model,
+        booking.service_name
+      ].filter(Boolean).join(' ').toLowerCase();
+
+      return matchesStatus && searchableText.includes(query);
+    });
+  }, [bookings, searchTerm, statusFilter]);
+
+  useEffect(() => {
+    setBookingPage(1);
+  }, [searchTerm, statusFilter]);
+
+  const totalBookingPages = Math.max(1, Math.ceil(filteredBookings.length / bookingsPerPage));
+  const paginatedBookings = filteredBookings.slice(
+    (bookingPage - 1) * bookingsPerPage,
+    bookingPage * bookingsPerPage
+  );
+
+  const handleStatusUpdate = async (bookingId, status) => {
+    setUpdatingBooking(bookingId);
+    setError('');
+    setSuccessMessage('');
+
+    try {
+      await updateWorkshopBookingStatus(bookingId, status);
+
+      setBookings((currentBookings) =>
+        currentBookings.map((booking) =>
+          booking.id === bookingId
+            ? { ...booking, status }
+            : booking
+        )
+      );
+
+      setSuccessMessage(`Booking #${bookingId} updated to ${statusLabels[status]}.`);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail ||
+        requestError.response?.data?.message ||
+        'The booking status could not be updated.'
+      );
+    } finally {
+      setUpdatingBooking(null);
+    }
+  };
+
+  return (
+    <div className={`workshop-shell ${sidebarCollapsed ? "workshop-sidebar-collapsed" : ""} ${mobileSidebarOpen ? "workshop-mobile-open" : ""}`}>
+      {mobileSidebarOpen && <button className="workshop-sidebar-backdrop" onClick={() => setMobileSidebarOpen(false)} aria-label="Close navigation" />}
+
+      <aside className="workshop-sidebar">
+        <div className="workshop-brand">
+          <div className="workshop-brand-mark">
+            <Wrench size={22} />
+          </div>
+          <div>
+            <strong>AutoCare</strong>
+            <span>WORKSHOP PORTAL</span>
+          </div>
+        </div>
+
+        <button
+          className="workshop-collapse-button"
+          onClick={() => setSidebarCollapsed((current) => !current)}
+          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+        <div className="workshop-sidebar-label">WORKSPACE</div>
+
+        <div className="workshop-nav-item active" title="Bookings">
+          <ClipboardList size={18} />
+          <span>Bookings</span>
+        </div>
+
+        <div className="workshop-sidebar-bottom">
+          <div className="workshop-staff-card">
+            <div className="workshop-avatar">
+              {(staff?.full_name || staff?.email || 'W').charAt(0).toUpperCase()}
+            </div>
+            <div className="workshop-staff-details">
+              <strong>{staff?.full_name || 'Workshop staff'}</strong>
+              <span>Workshop team</span>
+            </div>
+          </div>
+
+          <button className="workshop-logout" onClick={onLogout}>
+            <LogOut size={17} />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="workshop-main">
+        <header className="workshop-topbar">
+          <button
+            className="workshop-mobile-toggle"
+            onClick={() => {
+              if (window.matchMedia("(max-width: 760px)").matches) {
+                setMobileSidebarOpen(true);
+              } else {
+                setSidebarCollapsed((current) => !current);
+              }
+            }}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+          </button>
+          <div className="workshop-topbar-copy">
+            <span className="workshop-eyebrow">WORKSHOP MANAGEMENT</span>
+            <h1>Booking overview</h1>
+            <p>Manage customer appointments and service progress.</p>
+          </div>
+
+          <button
+            className="workshop-refresh-button"
+            onClick={() => loadBookings(true)}
+            disabled={refreshing}
+          >
+            <RefreshCw size={16} className={refreshing ? 'workshop-spinning' : ''} />
+            <span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
+          </button>
+        </header>
+
+        <section className="workshop-welcome">
+          <div>
+            <span>YOUR WORKSPACE</span>
+            <h2>Welcome back, {(staff?.full_name || 'Team').split(' ')[0]}.</h2>
+            <p>Here is what's happening with your workshop bookings.</p>
+          </div>
+          <div className="workshop-welcome-icon">
+            <Wrench size={34} />
+          </div>
+        </section>
+
+        <section className="workshop-stats">
+          <article className="workshop-stat-card">
+            <div className="workshop-stat-icon navy">
+              <ClipboardList size={20} />
+            </div>
+            <span>Total bookings</span>
+            <strong>{counts.total}</strong>
+            <small>All customer appointments</small>
+          </article>
+
+          <article className="workshop-stat-card">
+            <div className="workshop-stat-icon orange">
+              <Clock3 size={20} />
+            </div>
+            <span>Awaiting confirmation</span>
+            <strong>{counts.pending}</strong>
+            <small>Require your attention</small>
+          </article>
+
+          <article className="workshop-stat-card">
+            <div className="workshop-stat-icon blue">
+              <Activity size={20} />
+            </div>
+            <span>Active services</span>
+            <strong>{counts.active}</strong>
+            <small>Confirmed or in progress</small>
+          </article>
+
+          <article className="workshop-stat-card">
+            <div className="workshop-stat-icon green">
+              <CheckCircle2 size={20} />
+            </div>
+            <span>Completed</span>
+            <strong>{counts.completed}</strong>
+            <small>Finished service bookings</small>
+          </article>
+        </section>
+
+        {error && (
+          <div className="workshop-alert error">
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {successMessage && (
+          <div className="workshop-alert success">
+            <CheckCircle2 size={18} />
+            <span>{successMessage}</span>
+            <button onClick={() => setSuccessMessage('')} aria-label="Dismiss message">
+              <XCircle size={17} />
+            </button>
+          </div>
+        )}
+
+        <section className="workshop-bookings-section">
+          <div className="workshop-section-heading">
+            <div>
+              <span className="workshop-eyebrow">CUSTOMER APPOINTMENTS</span>
+              <h2>Bookings</h2>
+              <p>Review requests and update their service status.</p>
+            </div>
+            <span className="workshop-result-count">
+              {filteredBookings.length} {filteredBookings.length === 1 ? 'booking' : 'bookings'}
+            </span>
+          </div>
+
+          <div className="workshop-toolbar">
+            <div className="workshop-search">
+              <Search size={18} />
+              <input
+                type="search"
+                placeholder="Search customer, vehicle or service..."
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+              />
+            </div>
+
+            <div className="workshop-filter">
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                aria-label="Filter bookings by status"
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="in_progress">In progress</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+              <ChevronDown size={16} />
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="workshop-empty-state">
+              <RefreshCw className="workshop-spinning" size={25} />
+              <strong>Loading bookings</strong>
+              <span>Fetching the latest workshop appointments.</span>
+            </div>
+          ) : filteredBookings.length === 0 ? (
+            <div className="workshop-empty-state">
+              <CalendarDays size={30} />
+              <strong>No bookings found</strong>
+              <span>
+                {bookings.length === 0
+                  ? 'Customer bookings will appear here when they are submitted.'
+                  : 'Try changing your search or status filter.'}
+              </span>
+            </div>
+          ) : (
+            <div className="workshop-booking-list">
+              {paginatedBookings.map((booking) => {
+                const nextStatuses = allowedTransitions[booking.status] || [];
+
+                return (
+                  <article className="workshop-booking-card" key={booking.id}>
+                    <div className="workshop-booking-header">
+                      <div className="workshop-booking-reference">
+                        <span>BOOKING</span>
+                        <strong>#{booking.id}</strong>
+                      </div>
+                      <span className={`workshop-status ${booking.status}`}>
+                        {statusLabels[booking.status] || booking.status}
+                      </span>
+                    </div>
+
+                    <div className="workshop-booking-grid">
+                      <div className="workshop-detail-group">
+                        <span className="workshop-detail-label">
+                          <UserRound size={15} /> CUSTOMER
+                        </span>
+                        <strong>{booking.customer_name || 'Customer'}</strong>
+                        {booking.customer_email && (
+                          <span className="workshop-detail-line">
+                            <Mail size={14} /> {booking.customer_email}
+                          </span>
+                        )}
+                        {booking.customer_phone && (
+                          <span className="workshop-detail-line">
+                            <Phone size={14} /> {booking.customer_phone}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="workshop-detail-group">
+                        <span className="workshop-detail-label">
+                          <CarFront size={15} /> VEHICLE
+                        </span>
+                        <strong>
+                          {[booking.vehicle_make, booking.vehicle_model].filter(Boolean).join(' ') || 'Vehicle'}
+                        </strong>
+                        <span className="workshop-registration">
+                          {booking.vehicle_registration || 'Registration not available'}
+                        </span>
+                      </div>
+
+                      <div className="workshop-detail-group">
+                        <span className="workshop-detail-label">
+                          <Wrench size={15} /> SERVICE
+                        </span>
+                        <strong>{booking.service_name || 'Service'}</strong>
+                        <span className="workshop-detail-line">
+                          Base price: {formatCurrency(booking.service_base_price)}
+                        </span>
+                        <span className="workshop-detail-line">
+                          Quote: {formatCurrency(booking.quoted_amount)}
+                        </span>
+                      </div>
+
+                      <div className="workshop-detail-group">
+                        <span className="workshop-detail-label">
+                          <CalendarDays size={15} /> APPOINTMENT
+                        </span>
+                        <strong>{formatDate(booking.preferred_date)}</strong>
+                        <span className="workshop-detail-line">
+                          <Clock3 size={14} /> {formatTime(booking.preferred_time)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {booking.issue_description && (
+                      <div className="workshop-issue">
+                        <span>REPORTED ISSUE</span>
+                        <p>{booking.issue_description}</p>
+                      </div>
+                    )}
+
+                    <div className="workshop-booking-footer">
+                      <span className="workshop-created-date">
+                        Submitted {formatDate(booking.created_at?.slice(0, 10))}
+                      </span>
+
+                      {nextStatuses.length > 0 ? (
+                        <div className="workshop-status-actions">
+                          {nextStatuses.map((nextStatus) => (
+                            <button
+                              key={nextStatus}
+                              className={`workshop-status-button ${nextStatus}`}
+                              disabled={updatingBooking === booking.id}
+                              onClick={() => handleStatusUpdate(booking.id, nextStatus)}
+                            >
+                              {updatingBooking === booking.id
+                                ? 'Updating...'
+                                : nextStatus === 'cancelled'
+                                  ? 'Cancel booking'
+                                  : `Mark ${statusLabels[nextStatus].toLowerCase()}`}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="workshop-final-status">
+                          <CheckCircle2 size={15} />
+                          No further status actions
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {!loading && filteredBookings.length > bookingsPerPage && (
+            <div className="workshop-pagination">
+              <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}–{Math.min(bookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
+              <div>
+                <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
+                <strong>Page {bookingPage} of {totalBookingPages}</strong>
+                <button onClick={() => setBookingPage((page) => Math.min(totalBookingPages, page + 1))} disabled={bookingPage === totalBookingPages} aria-label="Next bookings"><ChevronRight size={17} /></button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <footer className="workshop-footer">
+          <span>AutoCare Connect</span>
+          <span>Workshop management portal</span>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+export default WorkshopDashboard;

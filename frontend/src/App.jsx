@@ -21,10 +21,13 @@ import {
   checkBackendConnection,
   registerCustomer,
   loginCustomer,
+  loginWorkshopStaff,
+  getWorkshopBookings,
   getCurrentCustomer,
   logoutCustomer,
 } from './services/api';
 import Dashboard from './Dashboard.jsx';
+import WorkshopDashboard from './WorkshopDashboard.jsx';
 import './App.css';
 
 const services = [
@@ -116,6 +119,7 @@ function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [serviceMenu, setServiceMenu] = useState(false);
   const [customer, setCustomer] = useState(null);
+  const [workshopStaff, setWorkshopStaff] = useState(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
@@ -158,11 +162,39 @@ function App() {
       });
 
     const token = localStorage.getItem('accessToken');
+    const accountType = localStorage.getItem('accountType');
 
-    if (token) {
+    if (token && accountType === 'workshop') {
+      let savedStaff = null;
+
+      try {
+        savedStaff = JSON.parse(
+          localStorage.getItem('workshopStaff') || 'null'
+        );
+      } catch {
+        savedStaff = null;
+      }
+
+      getWorkshopBookings()
+        .then(() => {
+          if (active && savedStaff) {
+            setWorkshopStaff(savedStaff);
+          } else if (active) {
+            logoutCustomer();
+          }
+        })
+        .catch(() => {
+          logoutCustomer();
+
+          if (active) {
+            setWorkshopStaff(null);
+          }
+        });
+    } else if (token) {
       getCurrentCustomer()
         .then((data) => {
           if (active) {
+            localStorage.setItem('accountType', 'customer');
             setCustomer(data);
           }
         })
@@ -272,17 +304,39 @@ function App() {
           password_confirm: authData.password_confirm,
         });
 
+        localStorage.setItem('accountType', 'customer');
+        localStorage.removeItem('workshopStaff');
+
+        setCustomer(response.customer);
+        setWorkshopStaff(null);
         setAuthSuccess('Your account has been created successfully.');
+      } else if (authPanel === 'workshop-login') {
+        logoutCustomer();
+
+        response = await loginWorkshopStaff({
+          email: authData.email.trim(),
+          password: authData.password,
+        });
+
+        localStorage.setItem('accountType', 'workshop');
+        localStorage.setItem('workshopStaff', JSON.stringify(response.staff));
+
+        setWorkshopStaff(response.staff);
+        setCustomer(null);
+        setAuthSuccess('Workshop staff sign-in successful.');
       } else {
         response = await loginCustomer({
           email: authData.email.trim(),
           password: authData.password,
         });
 
+        localStorage.setItem('accountType', 'customer');
+        localStorage.removeItem('workshopStaff');
+
+        setCustomer(response.customer);
+        setWorkshopStaff(null);
         setAuthSuccess('You have signed in successfully.');
       }
-
-      setCustomer(response.customer);
 
       setAuthData({
         full_name: '',
@@ -303,9 +357,19 @@ function App() {
   const handleLogout = () => {
     logoutCustomer();
     setCustomer(null);
+    setWorkshopStaff(null);
     setAuthPanel(null);
     setAuthSuccess('You have been signed out.');
   };
+
+  if (workshopStaff) {
+    return (
+      <WorkshopDashboard
+        staff={workshopStaff}
+        onLogout={handleLogout}
+      />
+    );
+  }
 
   if (customer) {
     return (
@@ -642,14 +706,18 @@ function App() {
             <div className="auth-heading">
               <span>WELCOME TO AUTOCARE CONNECT</span>
               <h2>
-                {authPanel === 'login'
-                  ? 'Welcome back.'
-                  : "Let's get you started."}
+                {authPanel === 'workshop-login'
+                  ? 'Workshop staff access.'
+                  : authPanel === 'login'
+                    ? 'Welcome back.'
+                    : "Let's get you started."}
               </h2>
               <p>
-                {authPanel === 'login'
-                  ? 'Sign in to manage your vehicles and service bookings.'
-                  : 'Create your account and take control of your vehicle care.'}
+                {authPanel === 'workshop-login'
+                  ? 'Sign in to manage customer appointments and service progress.'
+                  : authPanel === 'login'
+                    ? 'Sign in to manage your vehicles and service bookings.'
+                    : 'Create your account and take control of your vehicle care.'}
               </p>
             </div>
 
@@ -706,9 +774,9 @@ function App() {
                   onChange={updateAuthData}
                   placeholder="Enter your password"
                   autoComplete={
-                    authPanel === 'login'
-                      ? 'current-password'
-                      : 'new-password'
+                    authPanel === 'register'
+                      ? 'new-password'
+                      : 'current-password'
                   }
                   required
                 />
@@ -742,23 +810,25 @@ function App() {
               >
                 {authLoading
                   ? 'Please wait...'
-                  : authPanel === 'login'
-                    ? 'Sign In'
-                    : 'Create My Account'}
+                  : authPanel === 'register'
+                    ? 'Create My Account'
+                    : authPanel === 'workshop-login'
+                      ? 'Access Workshop Portal'
+                      : 'Sign In'}
 
                 {!authLoading && <ArrowRight size={18} />}
               </button>
             </form>
 
             <div className="auth-switch">
-              {authPanel === 'login'
-                ? "Don't have an account?"
-                : 'Already have an account?'}
+              {authPanel === 'register'
+                ? 'Already have an account?'
+                : "Don't have an account?"}
 
               <button
                 onClick={() => {
                   setAuthPanel(
-                    authPanel === 'login' ? 'register' : 'login'
+                    authPanel === 'register' ? 'login' : 'register'
                   );
 
                   setAuthError('');
@@ -773,11 +843,31 @@ function App() {
                   });
                 }}
               >
-                {authPanel === 'login'
-                  ? 'Create account'
-                  : 'Sign in'}
+                {authPanel === 'register' ? 'Sign in' : 'Create account'}
               </button>
             </div>
+
+            {authPanel !== 'workshop-login' && (
+              <div className="auth-switch workshop-auth-switch">
+                Workshop team member?
+                <button
+                  onClick={() => openAuth('workshop-login')}
+                >
+                  Staff sign in
+                </button>
+              </div>
+            )}
+
+            {authPanel === 'workshop-login' && (
+              <div className="auth-switch workshop-auth-switch">
+                Are you a customer?
+                <button
+                  onClick={() => openAuth('login')}
+                >
+                  Customer sign in
+                </button>
+              </div>
+            )}
 
             <div className="panel-security">
               <ShieldCheck size={17} />

@@ -23,6 +23,9 @@ import {
   CircleCheck,
   AlertCircle,
   RefreshCw,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronLeft,
 } from 'lucide-react';
 import {
   getVehicles,
@@ -151,6 +154,9 @@ function Dashboard({ customer, onLogout }) {
   const [vehicleForm, setVehicleForm] = useState(initialVehicle);
   const [bookingForm, setBookingForm] = useState(initialBooking);
   const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [bookingPage, setBookingPage] = useState(1);
+  const bookingsPerPage = 6;
   const [selectedBooking, setSelectedBooking] = useState(null);
 
   const loadVehicles = async () => {
@@ -347,6 +353,10 @@ function Dashboard({ customer, onLogout }) {
     setSelectedBooking(null);
   };
 
+  useEffect(() => {
+    setBookingPage((page) => Math.min(page, Math.max(1, Math.ceil(bookings.length / bookingsPerPage))));
+  }, [bookings.length]);
+
   const firstName = customer.full_name?.trim().split(' ')[0] || 'Customer';
 
   const currentPage = navigation.find(
@@ -370,9 +380,14 @@ function Dashboard({ customer, onLogout }) {
   const sortedBookings = [...bookings].sort(
     (a, b) => new Date(b.created_at) - new Date(a.created_at)
   );
+  const totalBookingPages = Math.max(1, Math.ceil(sortedBookings.length / bookingsPerPage));
+  const paginatedBookings = sortedBookings.slice(
+    (bookingPage - 1) * bookingsPerPage,
+    bookingPage * bookingsPerPage
+  );
 
   return (
-    <div className="dashboard-shell">
+    <div className={`dashboard-shell ${sidebarCollapsed ? "dashboard-sidebar-collapsed" : ""}`}>
       {mobileSidebar && (
         <button
           className="dashboard-sidebar-backdrop"
@@ -392,6 +407,14 @@ function Dashboard({ customer, onLogout }) {
           </span>
         </a>
 
+        <button
+          className="dashboard-collapse-button"
+          onClick={() => setSidebarCollapsed((current) => !current)}
+          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
         <div className="sidebar-section-label">WORKSPACE</div>
 
         <nav className="dashboard-navigation">
@@ -444,6 +467,14 @@ function Dashboard({ customer, onLogout }) {
             <Menu size={22} />
           </button>
 
+          <button
+            className="dashboard-desktop-toggle"
+            onClick={() => setSidebarCollapsed((current) => !current)}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+          </button>
           <div className="dashboard-breadcrumb">
             Customer Portal <ChevronRight size={15} /> {currentPage?.label || 'Overview'}
           </div>
@@ -603,26 +634,6 @@ function Dashboard({ customer, onLogout }) {
                 )}
               </section>
 
-              <section className="dashboard-panel dashboard-next-panel">
-                <div className="dashboard-panel-heading">
-                  <div>
-                    <h2>Get started</h2>
-                    <p>Your next steps with AutoCare Connect.</p>
-                  </div>
-                </div>
-                <div className="dashboard-quick-actions">
-                  <button onClick={() => selectPage('vehicles')}>
-                    <CarFront size={21} />
-                    <span><strong>Manage vehicles</strong><small>Add or update your vehicles</small></span>
-                    <ArrowRight size={17} />
-                  </button>
-                  <button onClick={openBookingForm}>
-                    <CalendarDays size={21} />
-                    <span><strong>Book a service</strong><small>Choose a vehicle, service and appointment</small></span>
-                    <ArrowRight size={17} />
-                  </button>
-                </div>
-              </section>
             </>
           )}
 
@@ -868,9 +879,20 @@ function Dashboard({ customer, onLogout }) {
                   </div>
                 ) : (
                   <div className="dashboard-booking-list">
-                    {sortedBookings.map((booking) => (
+                    {paginatedBookings.map((booking) => (
                       <BookingRow key={booking.id} booking={booking} />
                     ))}
+                  </div>
+                )}
+
+                {!loading && sortedBookings.length > bookingsPerPage && (
+                  <div className="dashboard-pagination">
+                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}–{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
+                    <div>
+                      <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
+                      <strong>Page {bookingPage} of {totalBookingPages}</strong>
+                      <button onClick={() => setBookingPage((page) => Math.min(totalBookingPages, page + 1))} disabled={bookingPage === totalBookingPages} aria-label="Next bookings"><ChevronRight size={17} /></button>
+                    </div>
                   </div>
                 )}
               </section>
