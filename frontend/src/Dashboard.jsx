@@ -40,6 +40,7 @@ import {
   decideCustomerEstimate,
   getCustomerPayments,
   startMpesaPayment,
+  getCustomerPaymentStatus,
 } from './services/api';
 import './Dashboard.css';
 
@@ -154,6 +155,7 @@ function Dashboard({ customer, onLogout }) {
   const [paymentPhone, setPaymentPhone] = useState(customer.phone_number || '');
   const [payingBooking, setPayingBooking] = useState(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
+  const [checkingPaymentId, setCheckingPaymentId] = useState(null);
   const [estimateAction, setEstimateAction] = useState(null);
   const [loading, setLoading] = useState(true);
   const [bookingLoading, setBookingLoading] = useState(false);
@@ -405,6 +407,32 @@ function Dashboard({ customer, onLogout }) {
     }
   };
 
+  const handlePaymentStatusCheck = async (paymentId) => {
+    setCheckingPaymentId(paymentId);
+    setError('');
+    setSuccess('');
+
+    try {
+      const response = await getCustomerPaymentStatus(paymentId);
+
+      if (response.payment) {
+        setPayments((current) =>
+          current.map((payment) =>
+            payment.id === paymentId ? { ...payment, ...response.payment } : payment
+          )
+        );
+      } else {
+        await loadPayments();
+      }
+
+      setSuccess(response.detail || response.message || 'Payment status checked.');
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setCheckingPaymentId(null);
+    }
+  };
+
   useEffect(() => {
     setBookingPage((page) => Math.min(page, Math.max(1, Math.ceil(bookings.length / bookingsPerPage))));
   }, [bookings.length]);
@@ -459,14 +487,6 @@ function Dashboard({ customer, onLogout }) {
           </span>
         </a>
 
-        <button
-          className="dashboard-collapse-button"
-          onClick={() => setSidebarCollapsed((current) => !current)}
-          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-        </button>
         <div className="sidebar-section-label">WORKSPACE</div>
 
         <nav className="dashboard-navigation">
@@ -527,6 +547,7 @@ function Dashboard({ customer, onLogout }) {
           >
             {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
           </button>
+
           <div className="dashboard-breadcrumb">
             Customer Portal <ChevronRight size={15} /> {currentPage?.label || 'Overview'}
           </div>
@@ -639,7 +660,7 @@ function Dashboard({ customer, onLogout }) {
                         <span className="vehicle-row-icon"><CarFront size={24} /></span>
                         <div className="vehicle-row-details">
                           <strong>{vehicle.make} {vehicle.model}</strong>
-                          <span>{vehicle.registration_number} Ã‚Â· {vehicle.year}</span>
+                          <span>{vehicle.registration_number} · {vehicle.year}</span>
                         </div>
                         <span className="vehicle-row-color">{vehicle.color || 'Color not specified'}</span>
                         <button
@@ -796,7 +817,7 @@ function Dashboard({ customer, onLogout }) {
                           <option value="">Choose a registered vehicle</option>
                           {vehicles.map((vehicle) => (
                             <option key={vehicle.id} value={vehicle.id}>
-                              {vehicle.make} {vehicle.model} Ã‚Â· {vehicle.registration_number}
+                              {vehicle.make} {vehicle.model} · {vehicle.registration_number}
                             </option>
                           ))}
                         </select>
@@ -939,7 +960,7 @@ function Dashboard({ customer, onLogout }) {
 
                 {!loading && sortedBookings.length > bookingsPerPage && (
                   <div className="dashboard-pagination">
-                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}Ã¢â‚¬â€œ{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
+                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}–{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
                     <div>
                       <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
                       <strong>Page {bookingPage} of {totalBookingPages}</strong>
@@ -1002,7 +1023,7 @@ function Dashboard({ customer, onLogout }) {
                           <div>
                             <span className="dashboard-eyebrow">BOOKING #{estimate.booking_id}</span>
                             <h2>{estimate.service_name || 'Vehicle service'}</h2>
-                            <p>{[estimate.vehicle_make, estimate.vehicle_model].filter(Boolean).join(' ')} Â· {estimate.vehicle_registration || 'Vehicle'}</p>
+                            <p>{[estimate.vehicle_make, estimate.vehicle_model].filter(Boolean).join(' ')} · {estimate.vehicle_registration || 'Vehicle'}</p>
                           </div>
                           <span className={`estimate-status ${estimate.status}`}>{estimate.status}</span>
                         </div>
@@ -1013,7 +1034,7 @@ function Dashboard({ customer, onLogout }) {
                           <div className="estimate-total"><span>Total estimate</span><strong>{formatCurrency(estimate.total_amount)}</strong></div>
                         </div>
                         <div className="customer-estimate-footer">
-                          <span>{estimate.valid_until ? `Valid until ${formatDate(estimate.valid_until)}` : 'No expiry date specified'}{expired ? ' Â· Expired' : ''}</span>
+                          <span>{estimate.valid_until ? `Valid until ${formatDate(estimate.valid_until)}` : 'No expiry date specified'}{expired ? ' · Expired' : ''}</span>
                           {canRespond ? (
                             <div className="estimate-response-actions">
                               <button className="dashboard-secondary-button" disabled={estimateAction === estimate.id} onClick={async () => {
@@ -1161,6 +1182,19 @@ function Dashboard({ customer, onLogout }) {
                         <div className="customer-payment-history-meta">
                           <strong>{formatCurrency(payment.amount)}</strong>
                           <span className={`customer-payment-state ${payment.status}`}>{payment.status}</span>
+                          {payment.status === 'pending' && (
+                            <button
+                              className="customer-payment-check-button"
+                              onClick={() => handlePaymentStatusCheck(payment.id)}
+                              disabled={checkingPaymentId === payment.id}
+                            >
+                              <RefreshCw
+                                size={14}
+                                className={checkingPaymentId === payment.id ? 'customer-payment-check-spinning' : ''}
+                              />
+                              {checkingPaymentId === payment.id ? 'Checking...' : 'Check status'}
+                            </button>
+                          )}
                         </div>
                       </article>
                     ))}
@@ -1255,13 +1289,13 @@ function BookingRow({ booking }) {
       </div>
       <div className="booking-row-main">
         <div className="booking-row-title">
-          <strong>Booking #{booking.id} Ã‚Â· {booking.service_name}</strong>
+          <strong>Booking #{booking.id} · {booking.service_name}</strong>
           <span className={`booking-status status-${booking.status}`}>
             {status}
           </span>
         </div>
         <span>
-          {booking.vehicle_make} {booking.vehicle_model} Ã‚Â· {booking.vehicle_registration}
+          {booking.vehicle_make} {booking.vehicle_model} · {booking.vehicle_registration}
         </span>
         <small>
           {formatDate(booking.preferred_date)} at {formatTime(booking.preferred_time)}

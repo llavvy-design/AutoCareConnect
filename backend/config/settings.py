@@ -138,3 +138,27 @@ MPESA_TRANSACTION_DESC = os.getenv(
     "MPESA_TRANSACTION_DESC",
     "VehicleServicePayment",
 )
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "payments_verbose": {
+            "format": "{levelname} {asctime} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "payments_console": {
+            "class": "logging.StreamHandler",
+            "formatter": "payments_verbose",
+        },
+    },
+    "loggers": {
+        "payments": {
+            "handlers": ["payments_console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}

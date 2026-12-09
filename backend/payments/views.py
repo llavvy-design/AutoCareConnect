@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
@@ -20,6 +21,9 @@ from .services import (
     parse_mpesa_transaction_date,
     query_stk_push,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class StartSTKPushView(APIView):
@@ -87,15 +91,34 @@ class StartSTKPushView(APIView):
             phone_number=request_serializer.validated_data["phone_number"]
         )
 
+        logger.info(
+            "Payment record created before STK Push. Payment=%s Booking=%s Amount=%s",
+            payment.pk,
+            booking.pk,
+            payment.amount
+        )
+
         try:
             daraja_result = initiate_stk_push(payment)
         except DarajaError as error:
             payment.status = Payment.Status.FAILED
             payment.save(update_fields=["status", "updated_at"])
+            logger.error(
+                "STK Push failed for payment. Payment=%s Booking=%s Reason=%s",
+                payment.pk,
+                booking.pk,
+                error
+            )
             return Response(
                 {"detail": str(error), "payment": PaymentSerializer(payment).data},
                 status=status.HTTP_502_BAD_GATEWAY
             )
+
+        logger.info(
+            "STK Push accepted by Daraja. Payment=%s Booking=%s",
+            payment.pk,
+            booking.pk
+        )
 
         return Response(
             {
@@ -145,6 +168,11 @@ class CustomerPaymentStatusView(APIView):
         try:
             result = query_stk_push(payment)
         except DarajaError as error:
+            logger.warning(
+                "Customer payment status query failed. Payment=%s Reason=%s",
+                payment.pk,
+                error
+            )
             return Response(
                 {
                     "detail": str(error),
@@ -201,7 +229,17 @@ class MpesaCallbackView(APIView):
         checkout_request_id = callback.get("CheckoutRequestID")
         result_code = callback.get("ResultCode")
 
+        result_description = callback.get("ResultDesc", "")
+
+        logger.info(
+            "M-Pesa callback received. CheckoutRequestID=%s ResultCode=%s ResultDesc=%s",
+            checkout_request_id or "MISSING",
+            result_code,
+            result_description or "NOT_PROVIDED"
+        )
+
         if not checkout_request_id or result_code is None:
+            logger.warning("M-Pesa callback rejected because required identifiers are missing.")
             return Response(
                 {"Result": "Invalid callback payload"},
                 status=status.HTTP_400_BAD_REQUEST
@@ -213,17 +251,31 @@ class MpesaCallbackView(APIView):
             ).first()
 
             if payment is None:
+                logger.warning("M-Pesa callback received for an unknown CheckoutRequestID.")
                 return Response(
                     {"Result": "Payment not found"},
                     status=status.HTTP_404_NOT_FOUND
                 )
 
+            logger.info(
+                "M-Pesa callback matched payment. Payment=%s CheckoutRequestID=%s ResultCode=%s ResultDesc=%s",
+                payment.pk,
+                checkout_request_id,
+                result_code,
+                result_description or "NOT_PROVIDED"
+            )
+
             if payment.status in [Payment.Status.PAID, Payment.Status.CANCELLED]:
+                logger.info("M-Pesa callback already processed. Payment=%s", payment.pk)
                 return Response({"Result": "Callback already processed"})
 
             if str(result_code) != "0":
                 payment.status = Payment.Status.CANCELLED
                 payment.save(update_fields=["status", "updated_at"])
+                logger.info(
+                    "M-Pesa callback indicates unsuccessful transaction. Payment=%s",
+                    payment.pk
+                )
                 return Response({"Result": "Payment was not completed"})
 
             items = callback.get("CallbackMetadata", {}).get("Item", [])
@@ -242,6 +294,13 @@ class MpesaCallbackView(APIView):
             if not receipt or received_amount != payment.amount:
                 payment.status = Payment.Status.FAILED
                 payment.save(update_fields=["status", "updated_at"])
+                logger.error(
+                    "M-Pesa callback failed receipt or amount validation. Payment=%s "
+                    "ReceiptPresent=%s AmountMatched=%s",
+                    payment.pk,
+                    bool(receipt),
+                    received_amount == payment.amount
+                )
                 return Response({"Result": "Payment details could not be verified"})
 
             callback_phone = metadata.get("PhoneNumber")
@@ -257,6 +316,10 @@ class MpesaCallbackView(APIView):
                 if not phone_matches:
                     payment.status = Payment.Status.FAILED
                     payment.save(update_fields=["status", "updated_at"])
+                    logger.error(
+                        "M-Pesa callback phone number did not match payment. Payment=%s",
+                        payment.pk
+                    )
                     return Response({"Result": "Payment phone number did not match"})
 
             if Payment.objects.filter(
@@ -264,6 +327,10 @@ class MpesaCallbackView(APIView):
             ).exclude(pk=payment.pk).exists():
                 payment.status = Payment.Status.FAILED
                 payment.save(update_fields=["status", "updated_at"])
+                logger.error(
+                    "M-Pesa callback receipt number was already used. Payment=%s",
+                    payment.pk
+                )
                 return Response({"Result": "Receipt number has already been used"})
 
             payment.status = Payment.Status.PAID
@@ -277,5 +344,10 @@ class MpesaCallbackView(APIView):
                 "transaction_date",
                 "updated_at"
             ])
+
+            logger.info(
+                "M-Pesa callback successfully processed. Payment=%s ReceiptPresent=True",
+                payment.pk
+            )
 
         return Response({"Result": "Success"})

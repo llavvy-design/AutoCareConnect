@@ -1,10 +1,14 @@
 import base64
+import logging
 from datetime import datetime
 from decimal import Decimal
 
 import requests
 from django.conf import settings
 from django.utils import timezone
+
+
+logger = logging.getLogger(__name__)
 
 
 class DarajaError(Exception):
@@ -50,9 +54,11 @@ def get_access_token():
         response.raise_for_status()
         token = response.json().get("access_token")
     except (requests.RequestException, ValueError) as error:
+        logger.exception("M-Pesa authentication request failed.")
         raise DarajaError("Unable to authenticate with M-Pesa.") from error
 
     if not token:
+        logger.error("M-Pesa authentication response did not contain an access token.")
         raise DarajaError("M-Pesa did not return an access token.")
 
     return token
@@ -111,17 +117,65 @@ def initiate_stk_push(payment):
             headers={"Authorization": f"Bearer {get_access_token()}"},
             timeout=30
         )
-        response.raise_for_status()
-        result = response.json()
-    except (requests.RequestException, ValueError) as error:
+    except requests.RequestException as error:
+        logger.exception("M-Pesa STK Push connection failed. Payment=%s", payment.pk)
         raise DarajaError("Unable to submit the M-Pesa payment request.") from error
 
-    if str(result.get("ResponseCode")) != "0":
-        message = result.get("ResponseDescription") or result.get("errorMessage")
+    try:
+        result = response.json()
+    except ValueError as error:
+        logger.error(
+            "M-Pesa STK Push returned invalid JSON. Payment=%s HTTP=%s",
+            payment.pk,
+            response.status_code
+        )
+        raise DarajaError("M-Pesa returned an unreadable payment response.") from error
+
+    if not response.ok:
+        error_code = result.get("errorCode") if isinstance(result, dict) else None
+        error_message = result.get("errorMessage") if isinstance(result, dict) else None
+        logger.error(
+            "M-Pesa STK Push rejected. Payment=%s HTTP=%s ErrorCode=%s ErrorMessage=%s",
+            payment.pk,
+            response.status_code,
+            error_code,
+            error_message
+        )
+        raise DarajaError(
+            error_message or "Safaricom rejected the M-Pesa payment request."
+        )
+
+    if not isinstance(result, dict):
+        logger.error("M-Pesa STK Push returned an unexpected response. Payment=%s", payment.pk)
+        raise DarajaError("M-Pesa returned an invalid payment response.")
+
+    response_code = result.get("ResponseCode")
+    response_description = result.get("ResponseDescription")
+
+    logger.info(
+        "M-Pesa STK Push response received. Payment=%s HTTP=%s ResponseCode=%s "
+        "ResponseDescription=%s MerchantRequestIDPresent=%s CheckoutRequestIDPresent=%s",
+        payment.pk,
+        response.status_code,
+        response_code,
+        response_description,
+        bool(result.get("MerchantRequestID")),
+        bool(result.get("CheckoutRequestID"))
+    )
+
+    if str(response_code) != "0":
+        message = response_description or result.get("errorMessage")
+        logger.warning(
+            "M-Pesa STK Push was not accepted. Payment=%s ResponseCode=%s Description=%s",
+            payment.pk,
+            response_code,
+            message
+        )
         raise DarajaError(message or "M-Pesa rejected the payment request.")
 
     checkout_request_id = result.get("CheckoutRequestID")
     if not checkout_request_id:
+        logger.error("M-Pesa accepted STK Push without CheckoutRequestID. Payment=%s", payment.pk)
         raise DarajaError("M-Pesa did not return a checkout request identifier.")
 
     payment.phone_number = phone_number
@@ -133,6 +187,13 @@ def initiate_stk_push(payment):
         "checkout_request_id",
         "updated_at"
     ])
+
+    logger.info(
+        "M-Pesa STK Push identifiers saved. Payment=%s MerchantRequestIDPresent=%s "
+        "CheckoutRequestIDPresent=True",
+        payment.pk,
+        bool(payment.merchant_request_id)
+    )
 
     return result
 
@@ -163,17 +224,57 @@ def query_stk_push(payment):
             headers={"Authorization": f"Bearer {get_access_token()}"},
             timeout=30
         )
-        response.raise_for_status()
+    except requests.RequestException as error:
+        logger.exception("STK Query connection failed for payment %s.", payment.pk)
+        raise DarajaError(
+            "Unable to connect to Safaricom to query this transaction."
+        ) from error
+
+    try:
         result = response.json()
-    except (requests.RequestException, ValueError) as error:
-        raise DarajaError("Unable to query the M-Pesa transaction.") from error
+    except ValueError as error:
+        logger.error(
+            "STK Query returned invalid JSON. Payment=%s HTTP=%s",
+            payment.pk,
+            response.status_code
+        )
+        raise DarajaError(
+            "Safaricom returned an unreadable response for this transaction query."
+        ) from error
+
+    if not response.ok:
+        error_code = result.get("errorCode") if isinstance(result, dict) else None
+        error_message = result.get("errorMessage") if isinstance(result, dict) else None
+        logger.error(
+            "STK Query rejected by Safaricom. Payment=%s HTTP=%s ErrorCode=%s ErrorMessage=%s",
+            payment.pk,
+            response.status_code,
+            error_code,
+            error_message
+        )
+        raise DarajaError(
+            "Safaricom rejected the transaction query. Check the Django terminal for the provider error."
+        )
 
     if not isinstance(result, dict):
+        logger.error("STK Query returned an unexpected response type. Payment=%s", payment.pk)
         raise DarajaError("M-Pesa returned an invalid transaction query response.")
 
     if str(result.get("ResponseCode")) != "0":
         message = result.get("errorMessage") or result.get("ResponseDescription")
+        logger.error(
+            "STK Query was not accepted. Payment=%s ResponseCode=%s Description=%s",
+            payment.pk,
+            result.get("ResponseCode"),
+            message
+        )
         raise DarajaError(message or "M-Pesa could not accept the transaction query.")
+
+    logger.info(
+        "STK Query request accepted. Payment=%s CheckoutRequestID=%s",
+        payment.pk,
+        payment.checkout_request_id
+    )
 
     return result
 

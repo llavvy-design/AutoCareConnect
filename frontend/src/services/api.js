@@ -1,4 +1,3 @@
-
 import axios from 'axios';
 
 const API_BASE_URL = 'http://127.0.0.1:8000/api/';
@@ -222,6 +221,11 @@ export const getBooking = async (id) => {
 
 export const getCustomerPayments = async () => {
   const response = await api.get('payments/');
+  return response.data;
+};
+
+export const getCustomerPaymentStatus = async (paymentId) => {
+  const response = await api.get(`payments/${paymentId}/status/`);
   return response.data;
 };
 
