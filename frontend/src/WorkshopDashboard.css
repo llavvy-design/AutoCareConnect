@@ -1197,3 +1197,198 @@
 .workshop-payment-receipt strong { margin-left: auto; color: #34445a; text-align: right; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .workshop-payment-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .workshop-payment-details { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .workshop-payments-section { padding: 16px; } .workshop-payment-summary { grid-template-columns: 1fr 1fr; } .workshop-payment-details { grid-template-columns: 1fr 1fr; } .workshop-payment-receipt { align-items: flex-start; flex-wrap: wrap; } .workshop-payment-receipt strong { width: 100%; margin-left: 25px; text-align: left; } }
+
+
+@media (min-width: 761px) {
+  .workshop-collapse-button {
+    display: grid;
+  }
+
+  .workshop-mobile-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .workshop-sidebar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: min(82vw, 290px);
+    min-width: min(82vw, 290px);
+    max-width: 290px;
+    height: 100dvh;
+    min-height: 100dvh;
+    padding: 24px 18px 18px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: #101e32;
+  }
+
+  .workshop-sidebar-label {
+    display: block;
+    margin: 42px 8px 13px;
+  }
+
+  .workshop-nav-item {
+    display: flex;
+    width: 100%;
+    min-height: 46px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 13px 12px;
+    flex: 0 0 auto;
+  }
+
+  .workshop-nav-item span {
+    display: inline;
+  }
+
+  .workshop-sidebar-bottom {
+    display: block;
+    width: 100%;
+    margin-top: auto;
+    padding-top: 14px;
+    flex: 0 0 auto;
+  }
+
+  .workshop-staff-card {
+    display: flex;
+    align-items: center;
+  }
+
+  .workshop-staff-details {
+    display: block;
+  }
+
+  .workshop-logout {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .workshop-logout span {
+    display: inline;
+  }
+
+  .workshop-collapse-button {
+    display: none;
+  }
+
+  .workshop-mobile-toggle {
+    display: grid;
+    flex: 0 0 36px;
+  }
+
+  .workshop-mobile-open .workshop-sidebar {
+    transform: translateX(0);
+  }
+
+  .workshop-sidebar-backdrop {
+    position: fixed;
+    z-index: 1100;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: rgba(10, 20, 35, .48);
+  }
+
+  .workshop-mobile-open .workshop-sidebar {
+    z-index: 1200;
+  }
+
+  .workshop-sidebar-collapsed .workshop-sidebar {
+    width: min(82vw, 290px);
+    min-width: min(82vw, 290px);
+    flex-basis: min(82vw, 290px);
+    padding: 24px 18px 18px;
+  }
+
+  .workshop-sidebar-collapsed .workshop-brand {
+    justify-content: flex-start;
+    padding: 0 7px;
+  }
+
+  .workshop-sidebar-collapsed .workshop-brand > div:last-child,
+  .workshop-sidebar-collapsed .workshop-sidebar-label,
+  .workshop-sidebar-collapsed .workshop-nav-item span,
+  .workshop-sidebar-collapsed .workshop-staff-details,
+  .workshop-sidebar-collapsed .workshop-logout span {
+    display: initial;
+  }
+
+  .workshop-sidebar-collapsed .workshop-nav-item {
+    justify-content: flex-start;
+    padding: 13px 12px;
+  }
+
+  .workshop-sidebar-collapsed .workshop-staff-card {
+    justify-content: flex-start;
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  .workshop-sidebar-collapsed .workshop-logout {
+    justify-content: flex-start;
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+}
+
+@media (max-width: 760px) {
+  .workshop-shell {
+    display: block;
+    width: 100%;
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .workshop-sidebar {
+    position: fixed;
+    z-index: 1200;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(82vw, 290px);
+    min-width: min(82vw, 290px);
+    max-width: 290px;
+    height: 100dvh;
+    min-height: 100dvh;
+    flex: 0 0 min(82vw, 290px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    transform: translateX(-100%);
+  }
+
+  .workshop-mobile-open .workshop-sidebar {
+    transform: translateX(0);
+  }
+
+  .workshop-sidebar-collapsed .workshop-sidebar {
+    position: fixed;
+    width: min(82vw, 290px);
+    min-width: min(82vw, 290px);
+    flex-basis: min(82vw, 290px);
+    padding: 24px 18px 18px;
+  }
+
+  .workshop-main {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    min-width: 0;
+    margin: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 18px 16px;
+  }
+
+  .workshop-mobile-toggle {
+    display: grid;
+  }
+}
