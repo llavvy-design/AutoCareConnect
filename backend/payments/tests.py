@@ -1,4 +1,3 @@
-
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -263,7 +262,7 @@ class PaymentAPITests(APITestCase):
         payment = Payment.objects.get()
         self.assertEqual(payment.status, Payment.Status.FAILED)
 
-    def test_callback_marks_matching_payment_as_paid(self):
+    def test_callback_stores_success_details_without_marking_payment_paid(self):
         payment = Payment.objects.create(
             booking=self.booking,
             customer=self.customer,
@@ -279,21 +278,13 @@ class PaymentAPITests(APITestCase):
                     "stkCallback": {
                         "CheckoutRequestID": "checkout-success",
                         "ResultCode": 0,
+                        "ResultDesc": "Success",
                         "CallbackMetadata": {
                             "Item": [
                                 {"Name": "Amount", "Value": 5500},
-                                {
-                                    "Name": "MpesaReceiptNumber",
-                                    "Value": "QAB123XYZ"
-                                },
-                                {
-                                    "Name": "TransactionDate",
-                                    "Value": 20261208123000
-                                },
-                                {
-                                    "Name": "PhoneNumber",
-                                    "Value": 254712345678
-                                }
+                                {"Name": "MpesaReceiptNumber", "Value": "QAB123XYZ"},
+                                {"Name": "TransactionDate", "Value": 20261208123000},
+                                {"Name": "PhoneNumber", "Value": 254712345678}
                             ]
                         }
                     }
@@ -303,17 +294,17 @@ class PaymentAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-
         payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertEqual(payment.callback_result_code, "0")
+        self.assertEqual(payment.callback_receipt_number, "QAB123XYZ")
+        self.assertEqual(payment.callback_amount, Decimal("5500"))
+        self.assertEqual(payment.callback_phone_number, "254712345678")
+        self.assertIsNotNone(payment.callback_transaction_date)
+        self.assertIsNone(payment.mpesa_receipt_number)
+        self.assertIsNone(payment.transaction_date)
 
-        self.assertEqual(payment.status, Payment.Status.PAID)
-        self.assertEqual(
-            payment.mpesa_receipt_number,
-            "QAB123XYZ"
-        )
-        self.assertIsNotNone(payment.transaction_date)
-
-    def test_callback_rejects_amount_mismatch(self):
+    def test_callback_amount_mismatch_is_retained_but_not_settled(self):
         payment = Payment.objects.create(
             booking=self.booking,
             customer=self.customer,
@@ -322,7 +313,7 @@ class PaymentAPITests(APITestCase):
             checkout_request_id="checkout-mismatch"
         )
 
-        self.client.post(
+        response = self.client.post(
             reverse("mpesa-callback"),
             {
                 "Body": {
@@ -332,14 +323,8 @@ class PaymentAPITests(APITestCase):
                         "CallbackMetadata": {
                             "Item": [
                                 {"Name": "Amount", "Value": 5000},
-                                {
-                                    "Name": "MpesaReceiptNumber",
-                                    "Value": "QAB123XYZ"
-                                },
-                                {
-                                    "Name": "PhoneNumber",
-                                    "Value": 254712345678
-                                }
+                                {"Name": "MpesaReceiptNumber", "Value": "QAB123XYZ"},
+                                {"Name": "PhoneNumber", "Value": 254712345678}
                             ]
                         }
                     }
@@ -348,11 +333,13 @@ class PaymentAPITests(APITestCase):
             format="json"
         )
 
+        self.assertEqual(response.status_code, 200)
         payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertEqual(payment.callback_amount, Decimal("5000"))
+        self.assertIsNone(payment.mpesa_receipt_number)
 
-        self.assertEqual(payment.status, Payment.Status.FAILED)
-
-    def test_callback_rejects_phone_number_mismatch(self):
+    def test_callback_phone_mismatch_is_retained_but_not_settled(self):
         payment = Payment.objects.create(
             booking=self.booking,
             customer=self.customer,
@@ -361,7 +348,7 @@ class PaymentAPITests(APITestCase):
             checkout_request_id="checkout-phone"
         )
 
-        self.client.post(
+        response = self.client.post(
             reverse("mpesa-callback"),
             {
                 "Body": {
@@ -371,14 +358,8 @@ class PaymentAPITests(APITestCase):
                         "CallbackMetadata": {
                             "Item": [
                                 {"Name": "Amount", "Value": 5500},
-                                {
-                                    "Name": "MpesaReceiptNumber",
-                                    "Value": "QAB123XYZ"
-                                },
-                                {
-                                    "Name": "PhoneNumber",
-                                    "Value": 254722222222
-                                }
+                                {"Name": "MpesaReceiptNumber", "Value": "QAB123XYZ"},
+                                {"Name": "PhoneNumber", "Value": 254722222222}
                             ]
                         }
                     }
@@ -387,9 +368,11 @@ class PaymentAPITests(APITestCase):
             format="json"
         )
 
+        self.assertEqual(response.status_code, 200)
         payment.refresh_from_db()
-
-        self.assertEqual(payment.status, Payment.Status.FAILED)
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertEqual(payment.callback_phone_number, "254722222222")
+        self.assertIsNone(payment.mpesa_receipt_number)
 
     def test_callback_cannot_reuse_an_existing_receipt(self):
         Payment.objects.create(
@@ -427,14 +410,8 @@ class PaymentAPITests(APITestCase):
                         "CallbackMetadata": {
                             "Item": [
                                 {"Name": "Amount", "Value": 5500},
-                                {
-                                    "Name": "MpesaReceiptNumber",
-                                    "Value": "QAB123XYZ"
-                                },
-                                {
-                                    "Name": "PhoneNumber",
-                                    "Value": 254712345678
-                                }
+                                {"Name": "MpesaReceiptNumber", "Value": "QAB123XYZ"},
+                                {"Name": "PhoneNumber", "Value": 254712345678}
                             ]
                         }
                     }
@@ -443,9 +420,23 @@ class PaymentAPITests(APITestCase):
             format="json"
         )
 
-        payment.refresh_from_db()
+        self.client.force_authenticate(self.customer)
+        with patch("payments.views.query_stk_push") as mocked_query:
+            mocked_query.return_value = {
+                "ResponseCode": "0",
+                "ResultCode": "0",
+                "ResultDesc": "The service request is processed successfully."
+            }
+            response = self.client.get(
+                reverse("customer-payment-status", kwargs={"pk": payment.pk})
+            )
 
-        self.assertEqual(payment.status, Payment.Status.FAILED)
+        payment.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertIsNone(payment.mpesa_receipt_number)
+        self.assertEqual(payment.callback_receipt_number, "QAB123XYZ")
+        mocked_query.assert_called_once()
 
     def test_callback_cannot_process_same_successful_payment_twice(self):
         payment = Payment.objects.create(
@@ -494,7 +485,7 @@ class PaymentAPITests(APITestCase):
             "QAB123XYZ"
         )
 
-    def test_callback_marks_unsuccessful_transaction_as_cancelled(self):
+    def test_callback_failure_requires_provider_confirmation_before_cancellation(self):
         payment = Payment.objects.create(
             booking=self.booking,
             customer=self.customer,
@@ -518,10 +509,125 @@ class PaymentAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertEqual(payment.callback_result_code, "1032")
+
+        self.client.force_authenticate(self.customer)
+        with patch("payments.views.query_stk_push") as mocked_query:
+            mocked_query.return_value = {
+                "ResponseCode": "0",
+                "ResultCode": "1032",
+                "ResultDesc": "Request cancelled by user"
+            }
+            query_response = self.client.get(
+                reverse("customer-payment-status", kwargs={"pk": payment.pk})
+            )
 
         payment.refresh_from_db()
-
+        self.assertEqual(query_response.status_code, 200)
         self.assertEqual(payment.status, Payment.Status.CANCELLED)
+        mocked_query.assert_called_once()
+
+
+    def test_successful_callback_requires_successful_provider_query_to_mark_paid(self):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-verified"
+        )
+
+        callback_response = self.client.post(
+            reverse("mpesa-callback"),
+            {
+                "Body": {
+                    "stkCallback": {
+                        "CheckoutRequestID": "checkout-verified",
+                        "ResultCode": 0,
+                        "ResultDesc": "Success",
+                        "CallbackMetadata": {
+                            "Item": [
+                                {"Name": "Amount", "Value": 5500},
+                                {"Name": "MpesaReceiptNumber", "Value": "QAB456XYZ"},
+                                {"Name": "TransactionDate", "Value": 20261211120000},
+                                {"Name": "PhoneNumber", "Value": 254712345678}
+                            ]
+                        }
+                    }
+                }
+            },
+            format="json"
+        )
+
+        self.assertEqual(callback_response.status_code, 200)
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+
+        self.client.force_authenticate(self.customer)
+        with patch("payments.views.query_stk_push") as mocked_query:
+            mocked_query.return_value = {
+                "ResponseCode": "0",
+                "ResultCode": "0",
+                "ResultDesc": "The service request is processed successfully."
+            }
+            response = self.client.get(
+                reverse("customer-payment-status", kwargs={"pk": payment.pk})
+            )
+
+        payment.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payment.status, Payment.Status.PAID)
+        self.assertEqual(payment.mpesa_receipt_number, "QAB456XYZ")
+        self.assertIsNotNone(payment.transaction_date)
+        mocked_query.assert_called_once()
+
+    def test_successful_callback_with_pending_provider_query_stays_pending(self):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-unconfirmed"
+        )
+
+        self.client.post(
+            reverse("mpesa-callback"),
+            {
+                "Body": {
+                    "stkCallback": {
+                        "CheckoutRequestID": "checkout-unconfirmed",
+                        "ResultCode": 0,
+                        "CallbackMetadata": {
+                            "Item": [
+                                {"Name": "Amount", "Value": 5500},
+                                {"Name": "MpesaReceiptNumber", "Value": "QAB789XYZ"},
+                                {"Name": "PhoneNumber", "Value": 254712345678}
+                            ]
+                        }
+                    }
+                }
+            },
+            format="json"
+        )
+
+        self.client.force_authenticate(self.customer)
+        with patch("payments.views.query_stk_push") as mocked_query:
+            mocked_query.return_value = {
+                "ResponseCode": "0",
+                "ResultCode": "4999",
+                "ResultDesc": "The transaction is still under processing"
+            }
+            response = self.client.get(
+                reverse("customer-payment-status", kwargs={"pk": payment.pk})
+            )
+
+        payment.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertIsNone(payment.mpesa_receipt_number)
+        mocked_query.assert_called_once()
 
     def test_customer_can_view_own_payment_history(self):
         Payment.objects.create(
@@ -693,3 +799,87 @@ class PaymentAPITests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.data["query_performed"])
         mocked_query.assert_not_called()
+
+    @patch("payments.views.query_stk_push")
+    def test_query_result_4999_keeps_payment_pending(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-4999"
+        )
+
+        mocked_query.return_value = {
+            "ResponseCode": "0",
+            "ResultCode": "4999",
+            "ResultDesc": "The transaction is still under processing"
+        }
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        payment.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payment.status, Payment.Status.PENDING)
+        self.assertEqual(response.data["result_code"], "4999")
+        mocked_query.assert_called_once()
+
+    @patch("payments.views.query_stk_push")
+    def test_query_result_1037_marks_payment_failed(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-1037"
+        )
+
+        mocked_query.return_value = {
+            "ResponseCode": "0",
+            "ResultCode": "1037",
+            "ResultDesc": "DS timeout user cannot be reached."
+        }
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        payment.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payment.status, Payment.Status.FAILED)
+        self.assertEqual(response.data["result_code"], "1037")
+        mocked_query.assert_called_once()
+
+    @patch("payments.views.query_stk_push")
+    def test_query_result_1032_marks_payment_cancelled(self, mocked_query):
+        payment = Payment.objects.create(
+            booking=self.booking,
+            customer=self.customer,
+            amount=Decimal("5500.00"),
+            phone_number="254712345678",
+            checkout_request_id="checkout-1032"
+        )
+
+        mocked_query.return_value = {
+            "ResponseCode": "0",
+            "ResultCode": "1032",
+            "ResultDesc": "Request cancelled by user"
+        }
+
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(
+            reverse("customer-payment-status", kwargs={"pk": payment.pk})
+        )
+
+        payment.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payment.status, Payment.Status.CANCELLED)
+        self.assertEqual(response.data["result_code"], "1032")
+        mocked_query.assert_called_once()

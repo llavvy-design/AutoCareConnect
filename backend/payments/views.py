@@ -1,3 +1,4 @@
+
 import logging
 from decimal import Decimal, InvalidOperation
 
@@ -24,6 +25,86 @@ from .services import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def reconcile_payment_from_daraja(payment, result):
+    result_code = str(result.get("ResultCode", ""))
+
+    with transaction.atomic():
+        payment = Payment.objects.select_for_update().get(pk=payment.pk)
+
+        if payment.status != Payment.Status.PENDING:
+            return payment, "Payment already has a final status."
+
+        if result_code == "1032":
+            payment.status = Payment.Status.CANCELLED
+            payment.save(update_fields=["status", "updated_at"])
+            return payment, "Safaricom confirmed that the payment was cancelled."
+
+        if result_code == "1037":
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=["status", "updated_at"])
+            return payment, "Safaricom confirmed that the payment request timed out."
+
+        if result_code != "0":
+            return payment, "Safaricom has not confirmed a final payment outcome."
+
+        if payment.callback_result_code != "0":
+            return payment, "Waiting for successful callback transaction details."
+
+        receipt = payment.callback_receipt_number
+        received_amount = payment.callback_amount
+        callback_phone = payment.callback_phone_number
+
+        if not receipt or received_amount != payment.amount or not callback_phone:
+            logger.warning(
+                "Payment reconciliation lacks matching callback metadata. Payment=%s",
+                payment.pk
+            )
+            return payment, "Callback transaction details are incomplete or do not match."
+
+        try:
+            phone_matches = (
+                normalize_phone_number(callback_phone)
+                == normalize_phone_number(payment.phone_number)
+            )
+        except ValueError:
+            phone_matches = False
+
+        if not phone_matches:
+            logger.warning(
+                "Payment reconciliation phone mismatch. Payment=%s",
+                payment.pk
+            )
+            return payment, "Callback phone number does not match the payment."
+
+        receipt_exists = Payment.objects.filter(
+            mpesa_receipt_number=receipt
+        ).exclude(pk=payment.pk).exists()
+
+        if receipt_exists:
+            logger.error(
+                "Payment reconciliation found a reused M-Pesa receipt. Payment=%s",
+                payment.pk
+            )
+            return payment, "The M-Pesa receipt is already associated with another payment."
+
+        payment.status = Payment.Status.PAID
+        payment.mpesa_receipt_number = receipt
+        payment.transaction_date = payment.callback_transaction_date
+        payment.save(update_fields=[
+            "status",
+            "mpesa_receipt_number",
+            "transaction_date",
+            "updated_at"
+        ])
+
+        logger.info(
+            "Payment marked paid after Daraja verification. Payment=%s",
+            payment.pk
+        )
+
+        return payment, "Safaricom verified the successful payment."
 
 
 class StartSTKPushView(APIView):
@@ -182,7 +263,10 @@ class CustomerPaymentStatusView(APIView):
                 status=status.HTTP_502_BAD_GATEWAY
             )
 
-        payment.refresh_from_db()
+        payment, reconciliation_message = reconcile_payment_from_daraja(
+            payment,
+            result
+        )
 
         return Response({
             "payment": PaymentSerializer(payment).data,
@@ -190,10 +274,7 @@ class CustomerPaymentStatusView(APIView):
             "daraja_response_code": result.get("ResponseCode"),
             "result_code": result.get("ResultCode"),
             "result_description": result.get("ResultDesc"),
-            "message": (
-                "Daraja returned a query response. The payment remains pending "
-                "until the callback supplies verifiable transaction details."
-            )
+            "message": reconciliation_message
         })
 
 
@@ -225,11 +306,17 @@ class MpesaCallbackView(APIView):
     authentication_classes = []
 
     def post(self, request):
-        callback = request.data.get("Body", {}).get("stkCallback", {})
+        body = request.data.get("Body", {})
+        if not isinstance(body, dict):
+            body = {}
+
+        callback = body.get("stkCallback", {})
+        if not isinstance(callback, dict):
+            callback = {}
+
         checkout_request_id = callback.get("CheckoutRequestID")
         result_code = callback.get("ResultCode")
-
-        result_description = callback.get("ResultDesc", "")
+        result_description = str(callback.get("ResultDesc", ""))[:255]
 
         logger.info(
             "M-Pesa callback received. CheckoutRequestID=%s ResultCode=%s ResultDesc=%s",
@@ -239,7 +326,9 @@ class MpesaCallbackView(APIView):
         )
 
         if not checkout_request_id or result_code is None:
-            logger.warning("M-Pesa callback rejected because required identifiers are missing.")
+            logger.warning(
+                "M-Pesa callback rejected because required identifiers are missing."
+            )
             return Response(
                 {"Result": "Invalid callback payload"},
                 status=status.HTTP_400_BAD_REQUEST
@@ -251,34 +340,21 @@ class MpesaCallbackView(APIView):
             ).first()
 
             if payment is None:
-                logger.warning("M-Pesa callback received for an unknown CheckoutRequestID.")
+                logger.warning(
+                    "M-Pesa callback received for an unknown CheckoutRequestID."
+                )
                 return Response(
                     {"Result": "Payment not found"},
                     status=status.HTTP_404_NOT_FOUND
                 )
 
-            logger.info(
-                "M-Pesa callback matched payment. Payment=%s CheckoutRequestID=%s ResultCode=%s ResultDesc=%s",
-                payment.pk,
-                checkout_request_id,
-                result_code,
-                result_description or "NOT_PROVIDED"
-            )
-
-            if payment.status in [Payment.Status.PAID, Payment.Status.CANCELLED]:
-                logger.info("M-Pesa callback already processed. Payment=%s", payment.pk)
-                return Response({"Result": "Callback already processed"})
-
-            if str(result_code) != "0":
-                payment.status = Payment.Status.CANCELLED
-                payment.save(update_fields=["status", "updated_at"])
-                logger.info(
-                    "M-Pesa callback indicates unsuccessful transaction. Payment=%s",
-                    payment.pk
-                )
-                return Response({"Result": "Payment was not completed"})
+            if payment.status != Payment.Status.PENDING:
+                return Response({"Result": "Callback acknowledged"})
 
             items = callback.get("CallbackMetadata", {}).get("Item", [])
+            if not isinstance(items, list):
+                items = []
+
             metadata = {
                 item.get("Name"): item.get("Value")
                 for item in items
@@ -286,68 +362,45 @@ class MpesaCallbackView(APIView):
             }
 
             receipt = metadata.get("MpesaReceiptNumber")
+            amount_value = metadata.get("Amount")
+            phone_value = metadata.get("PhoneNumber")
+            transaction_date_value = metadata.get("TransactionDate")
+
             try:
-                received_amount = Decimal(str(metadata.get("Amount")))
+                callback_amount = Decimal(str(amount_value))
             except (InvalidOperation, TypeError, ValueError):
-                received_amount = None
+                callback_amount = None
 
-            if not receipt or received_amount != payment.amount:
-                payment.status = Payment.Status.FAILED
-                payment.save(update_fields=["status", "updated_at"])
-                logger.error(
-                    "M-Pesa callback failed receipt or amount validation. Payment=%s "
-                    "ReceiptPresent=%s AmountMatched=%s",
-                    payment.pk,
-                    bool(receipt),
-                    received_amount == payment.amount
-                )
-                return Response({"Result": "Payment details could not be verified"})
-
-            callback_phone = metadata.get("PhoneNumber")
-            if callback_phone:
+            callback_transaction_date = None
+            if transaction_date_value is not None:
                 try:
-                    phone_matches = (
-                        normalize_phone_number(callback_phone)
-                        == normalize_phone_number(payment.phone_number)
+                    callback_transaction_date = parse_mpesa_transaction_date(
+                        transaction_date_value
                     )
-                except ValueError:
-                    phone_matches = False
+                except (TypeError, ValueError, OverflowError):
+                    callback_transaction_date = None
 
-                if not phone_matches:
-                    payment.status = Payment.Status.FAILED
-                    payment.save(update_fields=["status", "updated_at"])
-                    logger.error(
-                        "M-Pesa callback phone number did not match payment. Payment=%s",
-                        payment.pk
-                    )
-                    return Response({"Result": "Payment phone number did not match"})
+            payment.callback_result_code = str(result_code)[:20]
+            payment.callback_result_description = result_description
+            payment.callback_receipt_number = str(receipt)[:30] if receipt else ""
+            payment.callback_amount = callback_amount
+            payment.callback_phone_number = str(phone_value)[:20] if phone_value else ""
+            payment.callback_transaction_date = callback_transaction_date
 
-            if Payment.objects.filter(
-                mpesa_receipt_number=receipt
-            ).exclude(pk=payment.pk).exists():
-                payment.status = Payment.Status.FAILED
-                payment.save(update_fields=["status", "updated_at"])
-                logger.error(
-                    "M-Pesa callback receipt number was already used. Payment=%s",
-                    payment.pk
-                )
-                return Response({"Result": "Receipt number has already been used"})
-
-            payment.status = Payment.Status.PAID
-            payment.mpesa_receipt_number = str(receipt)[:30]
-            payment.transaction_date = parse_mpesa_transaction_date(
-                metadata.get("TransactionDate")
-            )
             payment.save(update_fields=[
-                "status",
-                "mpesa_receipt_number",
-                "transaction_date",
+                "callback_result_code",
+                "callback_result_description",
+                "callback_receipt_number",
+                "callback_amount",
+                "callback_phone_number",
+                "callback_transaction_date",
                 "updated_at"
             ])
 
             logger.info(
-                "M-Pesa callback successfully processed. Payment=%s ReceiptPresent=True",
-                payment.pk
+                "M-Pesa callback details stored for later provider verification. Payment=%s ResultCode=%s",
+                payment.pk,
+                payment.callback_result_code
             )
 
-        return Response({"Result": "Success"})
+        return Response({"Result": "Callback received"})

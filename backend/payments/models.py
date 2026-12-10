@@ -53,6 +53,20 @@ class Payment(models.Model):
         unique=True
     )
     transaction_date = models.DateTimeField(null=True, blank=True)
+    callback_result_code = models.CharField(max_length=20, blank=True)
+    callback_result_description = models.CharField(
+        max_length=255,
+        blank=True
+    )
+    callback_receipt_number = models.CharField(max_length=30, blank=True)
+    callback_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True
+    )
+    callback_phone_number = models.CharField(max_length=20, blank=True)
+    callback_transaction_date = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
