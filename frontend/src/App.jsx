@@ -376,6 +376,7 @@ function App() {
       <Dashboard
         customer={customer}
         onLogout={handleLogout}
+        onCustomerUpdated={setCustomer}
       />
     );
   }

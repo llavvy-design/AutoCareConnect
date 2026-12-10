@@ -10,6 +10,11 @@ class CustomerProfile(models.Model):
         related_name="customer_profile"
     )
     phone_number = models.CharField(max_length=20, blank=True)
+    profile_photo = models.ImageField(
+        upload_to="customer_profiles/",
+        blank=True,
+        null=True
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

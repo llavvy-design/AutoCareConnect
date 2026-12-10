@@ -43,6 +43,7 @@ import {
   getCustomerPaymentStatus,
 } from './services/api';
 import './Dashboard.css';
+import CustomerProfileSettings from './CustomerProfileSettings.jsx';
 
 const navigation = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -145,7 +146,7 @@ function getTodayDate() {
   return localDate.toISOString().split('T')[0];
 }
 
-function Dashboard({ customer, onLogout }) {
+function Dashboard({ customer, onLogout, onCustomerUpdated }) {
   const [activePage, setActivePage] = useState('overview');
   const [vehicles, setVehicles] = useState([]);
   const [services, setServices] = useState([]);
@@ -561,9 +562,16 @@ function Dashboard({ customer, onLogout }) {
               <RefreshCw size={17} />
             </button>
             <div className="dashboard-user">
-              <span className="dashboard-avatar">
-                {firstName.charAt(0).toUpperCase()}
-              </span>
+              <div className="dashboard-avatar">
+                {customer.profile_photo ? (
+                  <img
+                    src={customer.profile_photo}
+                    alt={`${customer.full_name || 'Customer'} profile`}
+                  />
+                ) : (
+                  firstName.charAt(0).toUpperCase()
+                )}
+              </div>
               <div>
                 <strong>{customer.full_name}</strong>
                 <span>Customer</span>
@@ -1205,19 +1213,10 @@ function Dashboard({ customer, onLogout }) {
           )}
 
           {activePage === 'profile' && (
-            <section className="dashboard-coming-soon">
-              <span className="coming-soon-icon"><Settings size={31} /></span>
-              <span className="dashboard-eyebrow">ACCOUNT INFORMATION</span>
-              <h1>Profile & Settings</h1>
-              <p>
-                <strong>{customer.full_name}</strong><br />
-                {customer.email}<br />
-                {customer.phone_number || 'No phone number provided'}
-              </p>
-              <button className="dashboard-secondary-button" onClick={() => selectPage('overview')}>
-                Return to overview <ArrowRight size={17} />
-              </button>
-            </section>
+            <CustomerProfileSettings
+               customer={customer}
+               onCustomerUpdated={onCustomerUpdated}
+            />
           )}
         </div>
       </main>

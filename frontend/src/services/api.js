@@ -243,4 +243,38 @@ export const getWorkshopPayments = async () => {
   return response.data;
 };
 
+
+export const getCustomerProfile = async () => {
+  const response = await api.get('accounts/profile/');
+  return response.data.customer;
+};
+
+export const updateCustomerProfile = async (profileData) => {
+  const response = await api.patch('accounts/profile/', profileData);
+  return response.data;
+};
+
+export const uploadCustomerProfilePhoto = async (photo) => {
+  const formData = new FormData();
+  formData.append('profile_photo', photo);
+
+  const response = await api.post('accounts/profile/photo/', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+
+  return response.data;
+};
+
+export const removeCustomerProfilePhoto = async () => {
+  const response = await api.delete('accounts/profile/photo/');
+  return response.data;
+};
+
+export const changeCustomerPassword = async (passwordData) => {
+  const response = await api.post('accounts/profile/password/', passwordData);
+  return response.data;
+};
+
 export default api;
