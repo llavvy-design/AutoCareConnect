@@ -1,5 +1,7 @@
 
 import logging
+import hmac
+from django.conf import settings
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
@@ -404,3 +406,69 @@ class MpesaCallbackView(APIView):
             )
 
         return Response({"Result": "Callback received"})
+class SandboxPaymentDemoView(APIView):
+    """
+    Development-only endpoint for simulating a successful M-Pesa callback.
+    Never enable this endpoint in production.
+    """
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        if (
+            not settings.DEBUG
+            or settings.MPESA_ENVIRONMENT.lower() != "sandbox"
+            or not settings.MPESA_DEMO_CALLBACK_TOKEN
+        ):
+            return Response(
+                {"detail": "Sandbox payment simulation is disabled."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        supplied_token = request.headers.get("X-Demo-Callback-Token", "")
+
+        if not hmac.compare_digest(
+            supplied_token,
+            settings.MPESA_DEMO_CALLBACK_TOKEN
+        ):
+            return Response(
+                {"detail": "Invalid demo token."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        body = request.data.get("Body", {})
+        callback = body.get("stkCallback", {}) if isinstance(body, dict) else {}
+
+        if str(callback.get("ResultCode")) != "0":
+            return Response(
+                {"detail": "The demo endpoint only accepts a successful callback (ResultCode 0)."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        callback_response = MpesaCallbackView().post(request)
+
+        if callback_response.status_code != status.HTTP_200_OK:
+            return callback_response
+
+        checkout_id = callback.get("CheckoutRequestID")
+
+        payment = Payment.objects.filter(
+            checkout_request_id=checkout_id
+        ).first()
+
+        if payment is None:
+            return Response(
+                {"detail": "Payment not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        payment, message = reconcile_payment_from_daraja(
+            payment,
+            {"ResultCode": "0"}
+        )
+
+        return Response({
+            "message": "Sandbox demonstration successful. Simulated payment marked as paid.",
+            "payment": PaymentSerializer(payment).data,
+            "demo_mode": True
+        })

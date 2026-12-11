@@ -7,6 +7,7 @@ from .views import (
     MpesaCallbackView,
     StartSTKPushView,
     WorkshopPaymentListView,
+    SandboxPaymentDemoView,
 )
 
 urlpatterns = [
@@ -16,4 +17,5 @@ urlpatterns = [
     path("workshop/", WorkshopPaymentListView.as_view(), name="workshop-payment-list"),
     path("<int:pk>/status/", CustomerPaymentStatusView.as_view(), name="customer-payment-status"),
     path("<int:pk>/", CustomerPaymentDetailView.as_view(), name="customer-payment-detail"),
+    path("demo-callback/", SandboxPaymentDemoView.as_view(), name="mpesa-demo-callback"),
 ]

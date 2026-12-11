@@ -167,3 +167,5 @@ LOGGING = {
         },
     },
 }
+
+MPESA_DEMO_CALLBACK_TOKEN = os.getenv("MPESA_DEMO_CALLBACK_TOKEN", "")
