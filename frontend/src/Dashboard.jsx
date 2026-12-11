@@ -41,6 +41,7 @@ import {
   getCustomerPayments,
   startMpesaPayment,
   getCustomerPaymentStatus,
+  getCustomerServiceTracking,
 } from './services/api';
 import './Dashboard.css';
 import CustomerProfileSettings from './CustomerProfileSettings.jsx';
@@ -153,6 +154,8 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
   const [bookings, setBookings] = useState([]);
   const [estimates, setEstimates] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [trackingRecords, setTrackingRecords] = useState([]);
+  const [trackingLoading, setTrackingLoading] = useState(false);
   const [paymentPhone, setPaymentPhone] = useState(customer.phone_number || '');
   const [payingBooking, setPayingBooking] = useState(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
@@ -236,6 +239,24 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
   useEffect(() => {
     loadDashboardData();
   }, []);
+
+  const loadTrackingRecords = async () => {
+    setTrackingLoading(true);
+    setError('');
+    try {
+      const data = await getCustomerServiceTracking();
+      setTrackingRecords(Array.isArray(data) ? data : data.results || []);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setTrackingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activePage === 'tracking') loadTrackingRecords();
+  }, [activePage]);
+
 
   const openAddVehicle = () => {
     setEditingVehicle(null);
@@ -981,19 +1002,45 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
           )}
 
           {activePage === 'tracking' && (
-            <section className="dashboard-coming-soon">
-              <span className="coming-soon-icon"><Clock3 size={31} /></span>
-              <span className="dashboard-eyebrow">SERVICE WORKFLOW</span>
-              <h1>Service Tracking</h1>
-              <p>
-                Your booking requests are available in My Bookings. Workshop
-                progress tracking will be connected when the workshop management
-                workflow is implemented.
-              </p>
-              <button className="dashboard-secondary-button" onClick={() => selectPage('bookings')}>
-                View my bookings <ArrowRight size={17} />
-              </button>
-            </section>
+            <>
+              <div className="dashboard-welcome">
+                <div>
+                  <span className="dashboard-eyebrow">LIVE WORKSHOP UPDATES</span>
+                  <h1>Service Tracking</h1>
+                  <p>Follow each confirmed service as the workshop records its progress.</p>
+                </div>
+                <button className="dashboard-secondary-button" onClick={loadTrackingRecords} disabled={trackingLoading}>
+                  <RefreshCw size={15} className={trackingLoading ? 'dashboard-spinning' : ''} /> Refresh tracking
+                </button>
+              </div>
+              {trackingLoading ? (
+                <div className="dashboard-empty-state"><Clock3 size={28} /><strong>Loading service updates</strong><span>Fetching the latest workshop progress.</span></div>
+              ) : trackingRecords.length === 0 ? (
+                <div className="dashboard-empty-state"><Clock3 size={28} /><strong>No tracking updates yet</strong><span>Once a workshop confirms a booking, its service timeline will appear here.</span><button className="dashboard-secondary-button" onClick={() => selectPage('bookings')}>View my bookings <ArrowRight size={16} /></button></div>
+              ) : (
+                <div className="customer-tracking-list">
+                  {trackingRecords.map((record) => (
+                    <article className="customer-tracking-card" key={record.id}>
+                      <div className="customer-tracking-heading">
+                        <div><span className="dashboard-eyebrow">BOOKING #{record.id}</span><h2>{record.service_name || 'Vehicle service'}</h2><p>{[record.vehicle_make, record.vehicle_model].filter(Boolean).join(' ')} · {record.vehicle_registration || 'Registration unavailable'}</p></div>
+                        <span className={`customer-tracking-status ${record.status}`}>{record.status?.replaceAll('_', ' ')}</span>
+                      </div>
+                      <div className="customer-tracking-current"><span>CURRENT STAGE</span><strong>{record.current_stage_label || 'Awaiting workshop confirmation'}</strong><p>{record.current_note || 'The workshop has not posted an update yet.'}</p></div>
+                      {record.estimate && <div className="customer-tracking-estimate"><span>ESTIMATE</span><strong>{formatCurrency(record.estimate.total_amount)}</strong><small>{record.estimate.status === 'accepted' ? 'Approved' : record.estimate.status === 'rejected' ? 'Declined' : 'Awaiting your response'}</small></div>}
+                      <div className="customer-tracking-timeline">
+                        <h3>Progress history</h3>
+                        {record.progress_history?.length ? record.progress_history.map((event) => (
+                          <div className="customer-tracking-event" key={event.id}>
+                            <span className="customer-tracking-dot" />
+                            <div><strong>{event.stage_label}</strong><p>{event.note || 'Stage updated by the workshop.'}</p><small>{new Date(event.created_at).toLocaleString('en-KE')} · {event.updated_by_name}</small></div>
+                          </div>
+                        )) : <p className="customer-tracking-no-events">No workshop progress events have been recorded yet.</p>}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
           )}
 
           {activePage === 'estimates' && (

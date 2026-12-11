@@ -1392,3 +1392,6 @@
     display: grid;
   }
 }
+
+
+.workshop-progress-panel{margin:18px 0 4px;padding:16px 18px;border:1px solid #e9edf3;border-radius:13px;background:#f8fafc}.workshop-progress-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}.workshop-progress-heading div{display:grid;gap:5px}.workshop-progress-heading div>span{font-size:9px;font-weight:800;letter-spacing:.12em;color:#8995a7}.workshop-progress-heading strong{font-size:13px;color:#1c3150}.workshop-progress-heading>span{font-size:10px;color:#8995a7}.workshop-progress-note{font-size:12px;color:#68768a;line-height:1.5;margin:10px 0}.workshop-progress-actions{display:flex;gap:9px;margin-top:12px}.workshop-progress-actions input{flex:1;min-width:0;border:1px solid #dfe5ed;border-radius:8px;padding:10px 12px;font:inherit;font-size:12px;background:#fff}.workshop-progress-actions button{border:0;border-radius:8px;padding:10px 14px;background:#ed812d;color:#fff;font-weight:700;font-size:11px;cursor:pointer}.workshop-progress-actions button:disabled{opacity:.6;cursor:wait}.workshop-progress-complete{display:inline-block;margin-top:12px;color:#218653;font-size:12px;font-weight:700}@media(max-width:640px){.workshop-progress-actions{flex-direction:column}.workshop-progress-actions button{min-height:40px}}

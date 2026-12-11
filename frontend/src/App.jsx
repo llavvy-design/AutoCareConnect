@@ -16,6 +16,8 @@ import {
   Play,
   Gauge,
   CircleCheck,
+  CheckCircle2,
+  Settings2,
 } from 'lucide-react';
 import {
   checkBackendConnection,
@@ -25,28 +27,18 @@ import {
   getWorkshopBookings,
   getCurrentCustomer,
   logoutCustomer,
+  getServices,
+  createContactEnquiry,
 } from './services/api';
 import Dashboard from './Dashboard.jsx';
 import WorkshopDashboard from './WorkshopDashboard.jsx';
 import './App.css';
 
-const services = [
-  {
-    name: 'General Maintenance',
-    description: 'Keep your vehicle performing at its best.',
-    icon: Wrench,
-  },
-  {
-    name: 'Engine Diagnostics',
-    description: 'Identify problems before they become costly.',
-    icon: Gauge,
-  },
-  {
-    name: 'Brake & Suspension',
-    description: 'Reliable repairs for a safer drive.',
-    icon: ShieldCheck,
-  },
-];
+const serviceIconMap = [Wrench, Gauge, ShieldCheck, Settings2, CarFront];
+
+function getServiceIcon(index) {
+  return serviceIconMap[index % serviceIconMap.length];
+}
 
 const benefits = [
   {
@@ -123,6 +115,13 @@ function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
+  const [services, setServices] = useState([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [servicesError, setServicesError] = useState('');
+  const [contactForm, setContactForm] = useState({ full_name: '', email: '', phone_number: '', subject: '', message: '' });
+  const [contactLoading, setContactLoading] = useState(false);
+  const [contactError, setContactError] = useState('');
+  const [contactSuccess, setContactSuccess] = useState('');
 
   const [authData, setAuthData] = useState({
     full_name: '',
@@ -140,6 +139,23 @@ function App() {
 
   useEffect(() => {
     let active = true;
+
+    getServices()
+      .then((data) => {
+        if (active) {
+          setServices(Array.isArray(data) ? data : data.results || []);
+          setServicesError('');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setServices([]);
+          setServicesError('Service options could not be loaded. Please try again shortly.');
+        }
+      })
+      .finally(() => {
+        if (active) setServicesLoading(false);
+      });
 
     checkBackendConnection()
       .then((data) => {
@@ -211,6 +227,36 @@ function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!authSuccess) return undefined;
+    const timeout = window.setTimeout(() => setAuthSuccess(''), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [authSuccess]);
+
+  const updateContactForm = (event) => {
+    const { name, value } = event.target;
+    setContactForm((current) => ({ ...current, [name]: value }));
+    setContactError('');
+    setContactSuccess('');
+  };
+
+  const handleContactSubmit = async (event) => {
+    event.preventDefault();
+    setContactLoading(true);
+    setContactError('');
+    setContactSuccess('');
+
+    try {
+      const response = await createContactEnquiry(contactForm);
+      setContactSuccess(response.message || 'Your enquiry has been received. Our team will get back to you.');
+      setContactForm({ full_name: '', email: '', phone_number: '', subject: '', message: '' });
+    } catch (error) {
+      setContactError(getErrorMessage(error));
+    } finally {
+      setContactLoading(false);
+    }
+  };
 
   const updateBooking = (event) => {
     const { name, value } = event.target;
@@ -435,8 +481,8 @@ function App() {
               <div className="dropdown-menu">
                 {services.map((service) => (
                   <a
-                    href="#services"
-                    key={service.name}
+                    href={`#service-${service.id}`}
+                    key={service.id}
                     onClick={() => {
                       setServiceMenu(false);
                       setMobileMenu(false);
@@ -445,6 +491,9 @@ function App() {
                     {service.name}
                   </a>
                 ))}
+                {!servicesLoading && services.length === 0 && (
+                  <span className="dropdown-empty">No services available</span>
+                )}
               </div>
             )}
           </div>
@@ -535,7 +584,7 @@ function App() {
           </div>
         </div>
 
-        <div className="booking-card">
+        <div className="booking-card" id="quick-booking">
           <div className="booking-heading">
             <CalendarDays size={26} />
             <h2>Quick Service Booking</h2>
@@ -551,19 +600,11 @@ function App() {
                 required
               >
                 <option value="">Select Service</option>
-                <option value="General Maintenance">
-                  General Maintenance
-                </option>
-                <option value="Engine Diagnostics">
-                  Engine Diagnostics
-                </option>
-                <option value="Brake & Suspension">
-                  Brake & Suspension
-                </option>
-                <option value="Electrical Repairs">
-                  Electrical Repairs
-                </option>
-                <option value="Bodywork">Bodywork</option>
+                {services.map((service) => (
+                  <option key={service.id} value={service.name}>
+                    {service.name}
+                  </option>
+                ))}
               </select>
               <ChevronDown size={17} className="field-chevron" />
             </label>
@@ -606,7 +647,7 @@ function App() {
         </div>
       </section>
 
-      <section className="benefits-strip" id="about">
+      <section className="benefits-strip" id="benefits">
         {benefits.map((benefit, index) => {
           const Icon = benefit.icon;
 
@@ -639,24 +680,109 @@ function App() {
         </div>
 
         <div className="service-preview-list">
-          {services.map((service) => {
-            const Icon = service.icon;
+          {servicesLoading && (
+            <p className="service-feedback">Loading available services…</p>
+          )}
+          {!servicesLoading && servicesError && (
+            <p className="service-feedback" role="status">{servicesError}</p>
+          )}
+          {!servicesLoading && !servicesError && services.length === 0 && (
+            <p className="service-feedback">There are no active services available at the moment.</p>
+          )}
+          {services.map((service, index) => {
+            const Icon = getServiceIcon(index);
 
             return (
               <article
                 className="service-preview-item"
-                key={service.name}
+                id={`service-${service.id}`}
+                key={service.id}
               >
-                <Icon size={22} />
+                <Icon size={23} />
                 <div>
                   <h3>{service.name}</h3>
                   <p>{service.description}</p>
                 </div>
-                <ArrowRight size={17} />
+                <button
+                  type="button"
+                  className="service-card-action"
+                  aria-label={`Book ${service.name}`}
+                  onClick={() => {
+                    setBooking((current) => ({ ...current, service: service.name }));
+                    document.getElementById('quick-booking')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                >
+                  <ArrowRight size={18} />
+                </button>
               </article>
             );
           })}
         </div>
+      </section>
+
+      <section className="how-it-works-section" id="how-it-works">
+        <div className="section-heading-block">
+          <span>THE PROCESS</span>
+          <h2>Vehicle care, without the guesswork.</h2>
+          <p>One connected process keeps you informed from the first booking to collection.</p>
+        </div>
+        <div className="process-steps">
+          <article className="process-step">
+            <span className="process-number">01</span>
+            <CalendarDays size={25} />
+            <h3>Book your service</h3>
+            <p>Choose an available service and submit your vehicle and appointment details.</p>
+          </article>
+          <article className="process-step">
+            <span className="process-number">02</span>
+            <Settings2 size={25} />
+            <h3>Get an assessment</h3>
+            <p>The workshop reviews your vehicle and prepares an estimate for your approval.</p>
+          </article>
+          <article className="process-step">
+            <span className="process-number">03</span>
+            <Smartphone size={25} />
+            <h3>Approve and pay</h3>
+            <p>Review the estimate and use the available M-Pesa payment process.</p>
+          </article>
+          <article className="process-step">
+            <span className="process-number">04</span>
+            <CheckCircle2 size={25} />
+            <h3>Follow progress</h3>
+            <p>Keep track of service updates and know when your vehicle is ready.</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="about-section" id="about">
+        <div className="about-mark"><CarFront size={42} /><Wrench size={21} /></div>
+        <div className="about-copy">
+          <span>ABOUT AUTOCARE CONNECT</span>
+          <h2>A clearer connection between drivers and vehicle care.</h2>
+          <p>AutoCare Connect brings service booking, workshop estimates, M-Pesa payments and vehicle progress updates into one place. The goal is to make the service journey easier to follow and clearer for both customers and workshop teams.</p>
+          <a href="#how-it-works" className="text-link">See how it works <ArrowRight size={16} /></a>
+        </div>
+      </section>
+
+      <section className="contact-section" id="contact">
+        <div className="contact-intro">
+          <span>CONTACT OUR TEAM</span>
+          <h2>Have a question about your vehicle?</h2>
+          <p>Send our team an enquiry and we will get back to you using the contact details you provide.</p>
+          <div className="contact-assurance"><ShieldCheck size={18} /> Your enquiry is saved securely for our team to review.</div>
+        </div>
+        <form className="contact-form" onSubmit={handleContactSubmit}>
+          <div className="contact-form-grid">
+            <label>Full name<input name="full_name" value={contactForm.full_name} onChange={updateContactForm} placeholder="Your full name" autoComplete="name" maxLength={120} required /></label>
+            <label>Email address<input type="email" name="email" value={contactForm.email} onChange={updateContactForm} placeholder="you@example.com" autoComplete="email" maxLength={254} required /></label>
+            <label>Phone number <span>Optional</span><input type="tel" name="phone_number" value={contactForm.phone_number} onChange={updateContactForm} placeholder="07XX XXX XXX" autoComplete="tel" maxLength={20} /></label>
+            <label>Subject<input name="subject" value={contactForm.subject} onChange={updateContactForm} placeholder="How can we help?" maxLength={160} required /></label>
+          </div>
+          <label className="contact-message-label">Message<textarea name="message" value={contactForm.message} onChange={updateContactForm} placeholder="Tell us a little about your enquiry..." rows={5} maxLength={3000} required /></label>
+          {contactError && <p className="contact-form-feedback error" role="alert">{contactError}</p>}
+          {contactSuccess && <p className="contact-form-feedback success" role="status">{contactSuccess}</p>}
+          <button className="contact-cta" type="submit" disabled={contactLoading}>{contactLoading ? 'Sending enquiry…' : 'Send enquiry'} <ArrowRight size={18} /></button>
+        </form>
       </section>
 
       <section className="connection-indicator">
@@ -674,7 +800,11 @@ function App() {
 
       {authSuccess && (
         <div className="auth-success-message" role="status">
-          {authSuccess}
+          <CheckCircle2 size={19} />
+          <span>{authSuccess}</span>
+          <button type="button" onClick={() => setAuthSuccess('')} aria-label="Dismiss notification">
+            <X size={17} />
+          </button>
         </div>
       )}
 

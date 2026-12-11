@@ -5,14 +5,19 @@ from .views import (
     BookingListCreateView,
     CustomerEstimateDecisionView,
     CustomerEstimateListView,
+    CustomerServiceTrackingDetailView,
+    CustomerServiceTrackingListView,
     WorkshopBookingEstimateView,
     WorkshopBookingListView,
     WorkshopBookingStatusUpdateView,
+    WorkshopServiceProgressView,
 )
 
 urlpatterns = [
     path("", BookingListCreateView.as_view(), name="booking-list-create"),
     path("<int:pk>/", BookingDetailView.as_view(), name="booking-detail"),
+    path("tracking/", CustomerServiceTrackingListView.as_view(), name="customer-service-tracking-list"),
+    path("tracking/<int:booking_id>/", CustomerServiceTrackingDetailView.as_view(), name="customer-service-tracking-detail"),
     path(
         "estimates/",
         CustomerEstimateListView.as_view(),
@@ -33,6 +38,7 @@ urlpatterns = [
         WorkshopBookingStatusUpdateView.as_view(),
         name="workshop-booking-status"
     ),
+    path("workshop/<int:booking_id>/progress/", WorkshopServiceProgressView.as_view(), name="workshop-service-progress"),
     path(
         "workshop/<int:booking_id>/estimate/",
         WorkshopBookingEstimateView.as_view(),

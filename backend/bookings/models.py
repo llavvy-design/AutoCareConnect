@@ -82,3 +82,44 @@ class Estimate(models.Model):
 
     def __str__(self):
         return f"Estimate for booking #{self.booking_id}"
+
+
+class ServiceProgressEvent(models.Model):
+    class Stage(models.TextChoices):
+        BOOKING_CONFIRMED = "booking_confirmed", "Booking Confirmed"
+        VEHICLE_RECEIVED = "vehicle_received", "Vehicle Received"
+        INSPECTION_IN_PROGRESS = "inspection_in_progress", "Inspection in Progress"
+        ESTIMATE_PREPARED = "estimate_prepared", "Estimate Prepared"
+        AWAITING_CUSTOMER_APPROVAL = "awaiting_customer_approval", "Awaiting Customer Approval"
+        REPAIR_IN_PROGRESS = "repair_in_progress", "Repair in Progress"
+        QUALITY_CHECK = "quality_check", "Quality Check"
+        READY_FOR_COLLECTION = "ready_for_collection", "Ready for Collection"
+        COMPLETED = "completed", "Completed"
+
+    booking = models.ForeignKey(
+        Booking,
+        on_delete=models.CASCADE,
+        related_name="progress_events"
+    )
+    stage = models.CharField(max_length=40, choices=Stage.choices)
+    note = models.TextField(blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="service_progress_updates"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking", "stage"],
+                name="unique_booking_progress_stage"
+            )
+        ]
+
+    def __str__(self):
+        return f"Booking #{self.booking_id}: {self.get_stage_display()}"

@@ -204,6 +204,21 @@ export const getServices = async () => {
   return response.data;
 };
 
+export const getCustomerServiceTracking = async () => {
+  const response = await api.get('bookings/tracking/');
+  return response.data;
+};
+
+export const getWorkshopServiceProgress = async (bookingId) => {
+  const response = await api.get(`bookings/workshop/${bookingId}/progress/`);
+  return response.data;
+};
+
+export const updateWorkshopServiceProgress = async (bookingId, progressData) => {
+  const response = await api.post(`bookings/workshop/${bookingId}/progress/`, progressData);
+  return response.data;
+};
+
 export const getBookings = async () => {
   const response = await api.get('bookings/');
   return response.data;
@@ -278,3 +293,9 @@ export const changeCustomerPassword = async (passwordData) => {
 };
 
 export default api;
+
+
+export const createContactEnquiry = async (enquiryData) => {
+  const response = await api.post('contact/enquiries/', enquiryData);
+  return response.data;
+};

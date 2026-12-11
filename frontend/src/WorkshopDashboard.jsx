@@ -30,7 +30,9 @@ import {
   updateWorkshopBookingStatus,
   createWorkshopEstimate,
   updateWorkshopEstimate,
-  getWorkshopPayments
+  getWorkshopPayments,
+  getWorkshopServiceProgress,
+  updateWorkshopServiceProgress
 } from './services/api';
 import './WorkshopDashboard.css';
 
@@ -49,6 +51,18 @@ const allowedTransitions = {
   completed: [],
   cancelled: []
 };
+
+const serviceStages = [
+  ['booking_confirmed', 'Booking Confirmed'],
+  ['vehicle_received', 'Vehicle Received'],
+  ['inspection_in_progress', 'Inspection in Progress'],
+  ['estimate_prepared', 'Estimate Prepared'],
+  ['awaiting_customer_approval', 'Awaiting Customer Approval'],
+  ['repair_in_progress', 'Repair in Progress'],
+  ['quality_check', 'Quality Check'],
+  ['ready_for_collection', 'Ready for Collection'],
+  ['completed', 'Completed']
+];
 
 const formatDate = (value) => {
   if (!value) return 'Not specified';
@@ -84,6 +98,8 @@ const formatCurrency = (value) => {
 function WorkshopDashboard({ staff, onLogout }) {
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [progressRecords, setProgressRecords] = useState({});
+  const [progressNotes, setProgressNotes] = useState({});
   const [activeSection, setActiveSection] = useState('bookings');
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentsRefreshing, setPaymentsRefreshing] = useState(false);
@@ -115,7 +131,17 @@ function WorkshopDashboard({ staff, onLogout }) {
 
     try {
       const data = await getWorkshopBookings();
-      setBookings(Array.isArray(data) ? data : data.results || []);
+      const loadedBookings = Array.isArray(data) ? data : data.results || [];
+      setBookings(loadedBookings);
+      const eligibleBookings = loadedBookings.filter((booking) => !['pending', 'cancelled'].includes(booking.status));
+      const progressResults = await Promise.all(eligibleBookings.map(async (booking) => {
+        try {
+          return [booking.id, await getWorkshopServiceProgress(booking.id)];
+        } catch {
+          return [booking.id, null];
+        }
+      }));
+      setProgressRecords(Object.fromEntries(progressResults.filter(([, record]) => record)));
     } catch (requestError) {
       setError(
         requestError.response?.data?.detail ||
@@ -256,6 +282,30 @@ function WorkshopDashboard({ staff, onLogout }) {
         requestError.response?.data?.message ||
         'The booking status could not be updated.'
       );
+    } finally {
+      setUpdatingBooking(null);
+    }
+  };
+
+  const handleProgressAdvance = async (bookingId) => {
+    const record = progressRecords[bookingId];
+    const currentIndex = serviceStages.findIndex(([value]) => value === record?.current_stage);
+    const nextStage = serviceStages[currentIndex + 1];
+    if (!nextStage) return;
+    setUpdatingBooking(bookingId);
+    setError('');
+    setSuccessMessage('');
+    try {
+      const updated = await updateWorkshopServiceProgress(bookingId, {
+        stage: nextStage[0],
+        note: (progressNotes[bookingId] || '').trim()
+      });
+      setProgressRecords((current) => ({ ...current, [bookingId]: updated }));
+      setProgressNotes((current) => ({ ...current, [bookingId]: '' }));
+      setBookings((current) => current.map((booking) => booking.id === bookingId ? { ...booking, status: updated.status } : booking));
+      setSuccessMessage(`Booking #${bookingId} progress updated: ${nextStage[1]}.`);
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || requestError.response?.data?.stage?.[0] || requestError.response?.data?.message || 'Service progress could not be updated.');
     } finally {
       setUpdatingBooking(null);
     }
@@ -548,6 +598,25 @@ function WorkshopDashboard({ staff, onLogout }) {
                       <div className="workshop-issue">
                         <span>REPORTED ISSUE</span>
                         <p>{booking.issue_description}</p>
+                      </div>
+                    )}
+
+                    {!['pending', 'cancelled'].includes(booking.status) && (
+                      <div className="workshop-progress-panel">
+                        <div className="workshop-progress-heading"><div><span>SERVICE PROGRESS</span><strong>{progressRecords[booking.id]?.current_stage_label || 'Awaiting first progress update'}</strong></div><span>{progressRecords[booking.id]?.progress_history?.length || 0} updates</span></div>
+                        {progressRecords[booking.id]?.current_note && <p className="workshop-progress-note">{progressRecords[booking.id].current_note}</p>}
+                        {(() => {
+                          const history = progressRecords[booking.id]?.progress_history || [];
+                          const currentStage = progressRecords[booking.id]?.current_stage;
+                          const stageIndex = serviceStages.findIndex(([value]) => value === currentStage);
+                          const nextStage = stageIndex < 0 ? null : serviceStages[stageIndex + 1];
+                          return nextStage ? (
+                            <div className="workshop-progress-actions">
+                              <input aria-label={`Progress note for booking ${booking.id}`} value={progressNotes[booking.id] || ''} onChange={(event) => setProgressNotes((current) => ({ ...current, [booking.id]: event.target.value }))} placeholder="Optional update for the customer" maxLength={2000} />
+                              <button type="button" disabled={updatingBooking === booking.id} onClick={() => handleProgressAdvance(booking.id)}>{updatingBooking === booking.id ? 'Saving...' : `Advance to ${nextStage[1]}`}</button>
+                            </div>
+                          ) : <span className="workshop-progress-complete">All service stages completed</span>;
+                        })()}
                       </div>
                     )}
 

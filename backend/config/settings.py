@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "services",
     "bookings",
     "payments",
+    "contact",
 ]
 
 MIDDLEWARE = [
