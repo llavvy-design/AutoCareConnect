@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
@@ -131,11 +130,6 @@ function App() {
     password_confirm: '',
   });
 
-  const [booking, setBooking] = useState({
-    service: '',
-    date: '',
-    registration: '',
-  });
 
   useEffect(() => {
     let active = true;
@@ -258,14 +252,6 @@ function App() {
     }
   };
 
-  const updateBooking = (event) => {
-    const { name, value } = event.target;
-
-    setBooking((current) => ({
-      ...current,
-      [name]: value,
-    }));
-  };
 
   const updateAuthData = (event) => {
     const { name, value } = event.target;
@@ -279,35 +265,6 @@ function App() {
     setAuthSuccess('');
   };
 
-  const handleBooking = (event) => {
-    event.preventDefault();
-
-    if (
-      !booking.service ||
-      !booking.date ||
-      !booking.registration.trim()
-    ) {
-      window.alert('Please complete all booking details.');
-      return;
-    }
-
-    if (!customer) {
-      setAuthData({
-        full_name: '',
-        email: '',
-        phone_number: '',
-        password: '',
-        password_confirm: '',
-      });
-
-      setAuthPanel('register');
-      return;
-    }
-
-    window.alert(
-      'Your account is ready. Booking submission will be connected in the booking implementation phase.'
-    );
-  };
 
   const openAuth = (type) => {
     setAuthPanel(type);
@@ -584,67 +541,47 @@ function App() {
           </div>
         </div>
 
-        <div className="booking-card" id="quick-booking">
-          <div className="booking-heading">
-            <CalendarDays size={26} />
-            <h2>Quick Service Booking</h2>
+        <aside className="service-showcase" aria-label="Explore vehicle services">
+          <div className="showcase-heading">
+            <span>FIND THE RIGHT CARE</span>
+            <h2>Explore our services</h2>
+            <p>From everyday maintenance to specialist repairs, discover how we can help keep you moving.</p>
           </div>
 
-          <form onSubmit={handleBooking} className="booking-form">
-            <label className="booking-field">
-              <CarFront size={20} />
-              <select
-                name="service"
-                value={booking.service}
-                onChange={updateBooking}
-                required
-              >
-                <option value="">Select Service</option>
-                {services.map((service) => (
-                  <option key={service.id} value={service.name}>
-                    {service.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={17} className="field-chevron" />
-            </label>
+          <div className="showcase-service-grid">
+            {servicesLoading && (
+              <p className="showcase-feedback">Loading available services...</p>
+            )}
+            {!servicesLoading && servicesError && (
+              <p className="showcase-feedback" role="status">{servicesError}</p>
+            )}
+            {!servicesLoading && !servicesError && services.length === 0 && (
+              <p className="showcase-feedback">Our service catalogue is being updated. Please check back shortly.</p>
+            )}
+            {services.slice(0, 4).map((service, index) => {
+              const Icon = getServiceIcon(index);
 
-            <label className="booking-field">
-              <CalendarDays size={20} />
-              <input
-                type="date"
-                name="date"
-                value={booking.date}
-                onChange={updateBooking}
-                min={new Date().toLocaleDateString('en-CA')}
-                required
-                aria-label="Preferred service date"
-              />
-            </label>
+              return (
+                <a
+                  className="showcase-service"
+                  href={`#service-${service.id}`}
+                  key={service.id}
+                >
+                  <span className="showcase-service-icon"><Icon size={21} /></span>
+                  <span className="showcase-service-copy">
+                    <strong>{service.name}</strong>
+                    <small>{service.description}</small>
+                  </span>
+                  <ArrowRight className="showcase-service-arrow" size={17} />
+                </a>
+              );
+            })}
+          </div>
 
-            <label className="booking-field">
-              <CarFront size={20} />
-              <input
-                type="text"
-                name="registration"
-                value={booking.registration}
-                onChange={updateBooking}
-                placeholder="Vehicle Registration (e.g. KCD 123A)"
-                required
-              />
-            </label>
-
-            <button className="availability-button" type="submit">
-              Check Availability
-              <ArrowRight size={20} />
-            </button>
-          </form>
-
-          <p className="booking-note">
-            <ShieldCheck size={14} />
-            Simple booking. Clear communication.
-          </p>
-        </div>
+          <a className="showcase-all-link" href="#services">
+            Explore all services <ArrowRight size={16} />
+          </a>
+        </aside>
       </section>
 
       <section className="benefits-strip" id="benefits">
@@ -703,17 +640,7 @@ function App() {
                   <h3>{service.name}</h3>
                   <p>{service.description}</p>
                 </div>
-                <button
-                  type="button"
-                  className="service-card-action"
-                  aria-label={`Book ${service.name}`}
-                  onClick={() => {
-                    setBooking((current) => ({ ...current, service: service.name }));
-                    document.getElementById('quick-booking')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }}
-                >
-                  <ArrowRight size={18} />
-                </button>
+<ArrowRight className="service-preview-arrow" size={18} aria-hidden="true" />
               </article>
             );
           })}
