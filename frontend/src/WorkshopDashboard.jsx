@@ -98,6 +98,8 @@ const formatCurrency = (value) => {
 function WorkshopDashboard({ staff, onLogout }) {
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [paymentsLoaded, setPaymentsLoaded] = useState(false);
+  const [paymentsError, setPaymentsError] = useState('');
   const [progressRecords, setProgressRecords] = useState({});
   const [progressNotes, setProgressNotes] = useState({});
   const [activeSection, setActiveSection] = useState('bookings');
@@ -128,11 +130,29 @@ function WorkshopDashboard({ staff, onLogout }) {
     }
 
     setError('');
+    setPaymentsLoaded(false);
+    setPaymentsError('');
 
     try {
       const data = await getWorkshopBookings();
       const loadedBookings = Array.isArray(data) ? data : data.results || [];
       setBookings(loadedBookings);
+
+      // Payment verification is required before the workshop can start repairs.
+      // Keep booking loading independent so a payment API issue does not hide bookings.
+      try {
+        const paymentData = await getWorkshopPayments();
+        setPayments(Array.isArray(paymentData) ? paymentData : paymentData.results || []);
+        setPaymentsLoaded(true);
+      } catch (paymentRequestError) {
+        setPaymentsLoaded(false);
+        setPaymentsError(
+          paymentRequestError.response?.data?.detail ||
+          paymentRequestError.response?.data?.message ||
+          'Payment status could not be verified. Refresh before attempting to start repairs.'
+        );
+      }
+
       const eligibleBookings = loadedBookings.filter((booking) => !['pending', 'cancelled'].includes(booking.status));
       const progressResults = await Promise.all(eligibleBookings.map(async (booking) => {
         try {
@@ -162,11 +182,16 @@ function WorkshopDashboard({ staff, onLogout }) {
     if (isRefresh) setPaymentsRefreshing(true);
     else setPaymentsLoading(true);
     setError('');
+    setPaymentsLoaded(false);
+    setPaymentsError('');
     try {
       const data = await getWorkshopPayments();
       setPayments(Array.isArray(data) ? data : data.results || []);
+      setPaymentsLoaded(true);
     } catch (requestError) {
-      setError(requestError.response?.data?.detail || requestError.response?.data?.message || 'Unable to load payment records. Please try again.');
+      const message = requestError.response?.data?.detail || requestError.response?.data?.message || 'Unable to load payment records. Please try again.';
+      setPaymentsError(message);
+      setError(message);
     } finally {
       setPaymentsLoading(false);
       setPaymentsRefreshing(false);
@@ -176,6 +201,29 @@ function WorkshopDashboard({ staff, onLogout }) {
   useEffect(() => {
     if (activeSection === 'payments') loadPayments();
   }, [activeSection, loadPayments]);
+
+  const getBookingPaymentRecord = (bookingId) => {
+    const matchingPayments = payments.filter((payment) => {
+      const paymentBookingId = payment.booking_id ?? (
+        typeof payment.booking === 'object' ? payment.booking?.id : payment.booking
+      );
+      return String(paymentBookingId) === String(bookingId);
+    });
+
+    // A reconciled successful payment remains valid even if an earlier or
+    // subsequent attempt for the same booking failed or was cancelled.
+    const successfulPayment = matchingPayments.find((payment) => payment.status === 'paid');
+    if (successfulPayment) return successfulPayment;
+
+    return matchingPayments.sort((first, second) => {
+      const firstDate = new Date(first.created_at || 0).getTime();
+      const secondDate = new Date(second.created_at || 0).getTime();
+      return secondDate - firstDate;
+    })[0] || null;
+  };
+
+  const bookingHasSuccessfulPayment = (bookingId) =>
+    getBookingPaymentRecord(bookingId)?.status === 'paid';
 
   const counts = useMemo(() => ({
     total: bookings.length,
@@ -287,11 +335,43 @@ function WorkshopDashboard({ staff, onLogout }) {
     }
   };
 
+  const getNextServiceStage = (record, booking) => {
+    const currentIndex = serviceStages.findIndex(
+      ([value]) => value === record?.current_stage
+    );
+
+    if (currentIndex < 0) return null;
+
+    let nextStage = serviceStages[currentIndex + 1];
+
+    // Skip customer approval when the estimate has already been accepted.
+    if (
+      nextStage?.[0] === 'awaiting_customer_approval' &&
+      booking?.estimate?.status === 'accepted'
+    ) {
+      nextStage = serviceStages[currentIndex + 2] || null;
+    }
+
+    return nextStage || null;
+  };
+
   const handleProgressAdvance = async (bookingId) => {
     const record = progressRecords[bookingId];
-    const currentIndex = serviceStages.findIndex(([value]) => value === record?.current_stage);
-    const nextStage = serviceStages[currentIndex + 1];
+    const booking = bookings.find((item) => item.id === bookingId);
+    const nextStage = getNextServiceStage(record, booking);
     if (!nextStage) return;
+
+    if (nextStage[0] === 'repair_in_progress') {
+      if (!paymentsLoaded) {
+        setError(paymentsError || 'Payment status is not verified yet. Refresh the bookings before starting repairs.');
+        return;
+      }
+      if (!bookingHasSuccessfulPayment(bookingId)) {
+        setError('Payment must be completed and confirmed before repairs can begin.');
+        return;
+      }
+    }
+
     setUpdatingBooking(bookingId);
     setError('');
     setSuccessMessage('');
@@ -606,16 +686,52 @@ function WorkshopDashboard({ staff, onLogout }) {
                         <div className="workshop-progress-heading"><div><span>SERVICE PROGRESS</span><strong>{progressRecords[booking.id]?.current_stage_label || 'Awaiting first progress update'}</strong></div><span>{progressRecords[booking.id]?.progress_history?.length || 0} updates</span></div>
                         {progressRecords[booking.id]?.current_note && <p className="workshop-progress-note">{progressRecords[booking.id].current_note}</p>}
                         {(() => {
-                          const history = progressRecords[booking.id]?.progress_history || [];
-                          const currentStage = progressRecords[booking.id]?.current_stage;
-                          const stageIndex = serviceStages.findIndex(([value]) => value === currentStage);
-                          const nextStage = stageIndex < 0 ? null : serviceStages[stageIndex + 1];
-                          return nextStage ? (
-                            <div className="workshop-progress-actions">
-                              <input aria-label={`Progress note for booking ${booking.id}`} value={progressNotes[booking.id] || ''} onChange={(event) => setProgressNotes((current) => ({ ...current, [booking.id]: event.target.value }))} placeholder="Optional update for the customer" maxLength={2000} />
-                              <button type="button" disabled={updatingBooking === booking.id} onClick={() => handleProgressAdvance(booking.id)}>{updatingBooking === booking.id ? 'Saving...' : `Advance to ${nextStage[1]}`}</button>
-                            </div>
-                          ) : <span className="workshop-progress-complete">All service stages completed</span>;
+                          const record = progressRecords[booking.id];
+                          const nextStage = getNextServiceStage(record, booking);
+                          const paymentRecord = getBookingPaymentRecord(booking.id);
+                          const paymentIsConfirmed = paymentRecord?.status === 'paid';
+                          const paymentStatusLabel = !paymentsLoaded
+                            ? (paymentsError ? 'Verification unavailable' : 'Checking payment')
+                            : paymentRecord?.status
+                              ? paymentRecord.status.charAt(0).toUpperCase() + paymentRecord.status.slice(1)
+                              : 'Not initiated';
+                          const repairRequiresPayment = nextStage?.[0] === 'repair_in_progress';
+                          const repairIsBlocked = repairRequiresPayment && (!paymentsLoaded || !paymentIsConfirmed);
+                          const repairButtonLabel = !paymentsLoaded
+                            ? (paymentsError ? 'Payment verification unavailable' : 'Verifying payment...')
+                            : 'Payment required';
+
+                          return (
+                            <>
+                              <div className="workshop-booking-payment-status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', margin: '12px 0' }}>
+                                <span style={{ fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.04em' }}>PAYMENT STATUS</span>
+                                <span className={`workshop-payment-status ${paymentIsConfirmed ? 'paid' : paymentRecord?.status || 'pending'}`}>
+                                  {paymentStatusLabel}
+                                </span>
+                              </div>
+
+                              {repairRequiresPayment && !paymentIsConfirmed && (
+                                <p className="workshop-progress-note" role="status">
+                                  {paymentsLoaded
+                                    ? 'The customer must complete payment before the workshop can start repairs.'
+                                    : paymentsError || 'Checking the latest payment record. Repair progression will remain locked until payment is verified.'}
+                                </p>
+                              )}
+
+                              {nextStage ? (
+                                <div className="workshop-progress-actions">
+                                  <input aria-label={`Progress note for booking ${booking.id}`} value={progressNotes[booking.id] || ''} onChange={(event) => setProgressNotes((current) => ({ ...current, [booking.id]: event.target.value }))} placeholder="Optional update for the customer" maxLength={2000} />
+                                  <button type="button" disabled={updatingBooking === booking.id || repairIsBlocked} onClick={() => handleProgressAdvance(booking.id)}>
+                                    {updatingBooking === booking.id
+                                      ? 'Saving...'
+                                      : repairIsBlocked
+                                        ? repairButtonLabel
+                                        : `Advance to ${nextStage[1]}`}
+                                  </button>
+                                </div>
+                              ) : <span className="workshop-progress-complete">All service stages completed</span>}
+                            </>
+                          );
                         })()}
                       </div>
                     )}
