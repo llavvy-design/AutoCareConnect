@@ -114,6 +114,28 @@ function WorkshopDashboard({ staff, onLogout }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [updatingBooking, setUpdatingBooking] = useState(null);
   const [successMessage, setSuccessMessage] = useState('');
+  const [warningMessage, setWarningMessage] = useState('');
+
+  useEffect(() => {
+    if (!error) return undefined;
+
+    const timeoutId = window.setTimeout(() => setError(''), 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [error]);
+
+  useEffect(() => {
+    if (!successMessage) return undefined;
+
+    const timeoutId = window.setTimeout(() => setSuccessMessage(''), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [successMessage]);
+
+  useEffect(() => {
+    if (!warningMessage) return undefined;
+
+    const timeoutId = window.setTimeout(() => setWarningMessage(''), 7000);
+    return () => window.clearTimeout(timeoutId);
+  }, [warningMessage]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [bookingPage, setBookingPage] = useState(1);
@@ -144,9 +166,15 @@ function WorkshopDashboard({ staff, onLogout }) {
         const paymentData = await getWorkshopPayments();
         setPayments(Array.isArray(paymentData) ? paymentData : paymentData.results || []);
         setPaymentsLoaded(true);
+        setWarningMessage('');
       } catch (paymentRequestError) {
         setPaymentsLoaded(false);
         setPaymentsError(
+          paymentRequestError.response?.data?.detail ||
+          paymentRequestError.response?.data?.message ||
+          'Payment status could not be verified. Refresh before attempting to start repairs.'
+        );
+        setWarningMessage(
           paymentRequestError.response?.data?.detail ||
           paymentRequestError.response?.data?.message ||
           'Payment status could not be verified. Refresh before attempting to start repairs.'
@@ -393,6 +421,37 @@ function WorkshopDashboard({ staff, onLogout }) {
 
   return (
     <div className={`workshop-shell ${sidebarCollapsed ? "workshop-sidebar-collapsed" : ""} ${mobileSidebarOpen ? "workshop-mobile-open" : ""}`}>
+      {(error || successMessage || warningMessage) && (
+        <div className="workshop-toast-region" aria-label="Notifications">
+          {error && (
+            <div className="workshop-toast error" role="alert">
+              <AlertCircle size={19} aria-hidden="true" />
+              <span>{error}</span>
+              <button type="button" onClick={() => setError('')} aria-label="Dismiss error notification">
+                <XCircle size={18} />
+              </button>
+            </div>
+          )}
+          {successMessage && (
+            <div className="workshop-toast success" role="status" aria-live="polite">
+              <CheckCircle2 size={19} aria-hidden="true" />
+              <span>{successMessage}</span>
+              <button type="button" onClick={() => setSuccessMessage('')} aria-label="Dismiss success notification">
+                <XCircle size={18} />
+              </button>
+            </div>
+          )}
+          {warningMessage && (
+            <div className="workshop-toast warning" role="status" aria-live="polite">
+              <AlertCircle size={19} aria-hidden="true" />
+              <span>{warningMessage}</span>
+              <button type="button" onClick={() => setWarningMessage('')} aria-label="Dismiss warning notification">
+                <XCircle size={18} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {mobileSidebarOpen && <button className="workshop-sidebar-backdrop" onClick={() => setMobileSidebarOpen(false)} aria-label="Close navigation" />}
 
       <aside className="workshop-sidebar">
@@ -524,23 +583,6 @@ function WorkshopDashboard({ staff, onLogout }) {
             <small>Finished service bookings</small>
           </article>
         </section>
-
-        {error && (
-          <div className="workshop-alert error">
-            <AlertCircle size={18} />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {successMessage && (
-          <div className="workshop-alert success">
-            <CheckCircle2 size={18} />
-            <span>{successMessage}</span>
-            <button onClick={() => setSuccessMessage('')} aria-label="Dismiss message">
-              <XCircle size={17} />
-            </button>
-          </div>
-        )}
 
         <section className="workshop-bookings-section">
           <div className="workshop-section-heading">
@@ -795,7 +837,6 @@ function WorkshopDashboard({ staff, onLogout }) {
           </>
         ) : (
           <section className="workshop-payments-section">
-            {error && <div className="workshop-alert error"><AlertCircle size={18} /><span>{error}</span></div>}
             <div className="workshop-section-heading">
               <div>
                 <span className="workshop-eyebrow">TRANSACTION MANAGEMENT</span>

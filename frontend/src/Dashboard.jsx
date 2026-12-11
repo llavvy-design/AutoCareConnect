@@ -178,6 +178,20 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    if (!error) return undefined;
+
+    const timeoutId = window.setTimeout(() => setError(''), 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [error]);
+
+  useEffect(() => {
+    if (!success) return undefined;
+
+    const timeoutId = window.setTimeout(() => setSuccess(''), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [success]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState(null);
   const [vehicleForm, setVehicleForm] = useState(initialVehicle);
@@ -524,6 +538,28 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
 
   return (
     <div className={`dashboard-shell ${sidebarCollapsed ? "dashboard-sidebar-collapsed" : ""}`}>
+      {(error || success) && (
+        <div className="dashboard-toast-region" aria-label="Notifications">
+          {error && (
+            <div className="dashboard-toast error" role="alert">
+              <AlertCircle size={19} aria-hidden="true" />
+              <span>{error}</span>
+              <button type="button" onClick={() => setError('')} aria-label="Dismiss error notification">
+                <X size={17} />
+              </button>
+            </div>
+          )}
+          {success && (
+            <div className="dashboard-toast success" role="status" aria-live="polite">
+              <Check size={19} aria-hidden="true" />
+              <span>{success}</span>
+              <button type="button" onClick={() => setSuccess('')} aria-label="Dismiss success notification">
+                <X size={17} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {mobileSidebar && (
         <button
           className="dashboard-sidebar-backdrop"
@@ -636,20 +672,6 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
         </header>
 
         <div className="dashboard-content">
-          {error && (
-            <div className="dashboard-alert error">
-              <AlertCircle size={17} />
-              {error}
-            </div>
-          )}
-
-          {success && (
-            <div className="dashboard-alert success">
-              <Check size={17} />
-              {success}
-            </div>
-          )}
-
           {activePage === 'overview' && (
             <>
               <div className="dashboard-welcome">
@@ -1339,8 +1361,6 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
                   <input name="color" value={vehicleForm.color} onChange={updateForm} placeholder="e.g. Silver" />
                 </label>
               </div>
-
-              {error && <div className="dashboard-alert error">{error}</div>}
 
               <div className="vehicle-form-actions">
                 <button type="button" className="dashboard-secondary-button" onClick={() => setModalOpen(false)}>
