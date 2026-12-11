@@ -203,7 +203,13 @@ function WorkshopDashboard({ staff, onLogout }) {
   }, []);
 
   useEffect(() => {
-    loadBookings();
+    // Defer the initial request so loading-state updates happen after the
+    // effect has completed.
+    const timeoutId = window.setTimeout(() => {
+      void loadBookings();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, [loadBookings]);
 
   const loadPayments = useCallback(async (isRefresh = false) => {
@@ -227,7 +233,13 @@ function WorkshopDashboard({ staff, onLogout }) {
   }, []);
 
   useEffect(() => {
-    if (activeSection === 'payments') loadPayments();
+    if (activeSection !== 'payments') return undefined;
+
+    const timeoutId = window.setTimeout(() => {
+      void loadPayments();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, [activeSection, loadPayments]);
 
   const getBookingPaymentRecord = (bookingId) => {
@@ -284,14 +296,12 @@ function WorkshopDashboard({ staff, onLogout }) {
     });
   }, [bookings, searchTerm, statusFilter]);
 
-  useEffect(() => {
-    setBookingPage(1);
-  }, [searchTerm, statusFilter]);
-
   const totalBookingPages = Math.max(1, Math.ceil(filteredBookings.length / bookingsPerPage));
+  // Keep the visible page valid when filtering reduces the result count.
+  const currentBookingPage = Math.min(bookingPage, totalBookingPages);
   const paginatedBookings = filteredBookings.slice(
-    (bookingPage - 1) * bookingsPerPage,
-    bookingPage * bookingsPerPage
+    (currentBookingPage - 1) * bookingsPerPage,
+    currentBookingPage * bookingsPerPage
   );
 
   const openEstimateEditor = (booking) => {
@@ -603,14 +613,20 @@ function WorkshopDashboard({ staff, onLogout }) {
                 type="search"
                 placeholder="Search customer, vehicle or service..."
                 value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
+                onChange={(event) => {
+                  setSearchTerm(event.target.value);
+                  setBookingPage(1);
+                }}
               />
             </div>
 
             <div className="workshop-filter">
               <select
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  setBookingPage(1);
+                }}
                 aria-label="Filter bookings by status"
               >
                 <option value="all">All statuses</option>
@@ -824,11 +840,11 @@ function WorkshopDashboard({ staff, onLogout }) {
 
           {!loading && filteredBookings.length > bookingsPerPage && (
             <div className="workshop-pagination">
-              <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}Ã¢â‚¬â€œ{Math.min(bookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
+              <span>Showing {(currentBookingPage - 1) * bookingsPerPage + 1}–{Math.min(currentBookingPage * bookingsPerPage, filteredBookings.length)} of {filteredBookings.length}</span>
               <div>
-                <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
-                <strong>Page {bookingPage} of {totalBookingPages}</strong>
-                <button onClick={() => setBookingPage((page) => Math.min(totalBookingPages, page + 1))} disabled={bookingPage === totalBookingPages} aria-label="Next bookings"><ChevronRight size={17} /></button>
+                <button onClick={() => setBookingPage((page) => Math.max(1, Math.min(page, totalBookingPages) - 1))} disabled={currentBookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
+                <strong>Page {currentBookingPage} of {totalBookingPages}</strong>
+                <button onClick={() => setBookingPage((page) => Math.min(totalBookingPages, Math.min(page, totalBookingPages) + 1))} disabled={currentBookingPage === totalBookingPages} aria-label="Next bookings"><ChevronRight size={17} /></button>
               </div>
             </div>
           )}
@@ -902,9 +918,9 @@ function WorkshopDashboard({ staff, onLogout }) {
               <div>
                 <span className="workshop-eyebrow">BOOKING #{estimateBooking.id}</span>
                 <h2>{estimateBooking.estimate ? 'Update estimate' : 'Create estimate'}</h2>
-                <p>{estimateBooking.customer_name} Â· {estimateBooking.service_name}</p>
+                <p>{estimateBooking.customer_name} · {estimateBooking.service_name}</p>
               </div>
-              <button type="button" onClick={() => setEstimateBooking(null)} aria-label="Close estimate form">Ã—</button>
+              <button type="button" onClick={() => setEstimateBooking(null)} aria-label="Close estimate form">×</button>
             </div>
             <form onSubmit={handleEstimateSubmit} className="workshop-estimate-form">
               <label>Work description<textarea rows={4} maxLength={2000} value={estimateForm.description} onChange={(event) => setEstimateForm((current) => ({ ...current, description: event.target.value }))} placeholder="Describe the recommended repairs or work..." /></label>

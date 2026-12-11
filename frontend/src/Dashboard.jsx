@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
-  Bell,
   CalendarDays,
   CarFront,
   Check,
@@ -202,52 +201,52 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
   const bookingsPerPage = 6;
   const [selectedBooking, setSelectedBooking] = useState(null);
 
-  const loadVehicles = async () => {
+  const loadVehicles = useCallback(async () => {
     try {
       const data = await getVehicles();
       setVehicles(Array.isArray(data) ? data : []);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     }
-  };
+  }, []);
 
-  const loadServices = async () => {
+  const loadServices = useCallback(async () => {
     try {
       const data = await getServices();
       setServices(Array.isArray(data) ? data : []);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     }
-  };
+  }, []);
 
-  const loadBookings = async () => {
+  const loadBookings = useCallback(async () => {
     try {
       const data = await getBookings();
       setBookings(Array.isArray(data) ? data : []);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     }
-  };
+  }, []);
 
-  const loadEstimates = async () => {
+  const loadEstimates = useCallback(async () => {
     try {
       const data = await getCustomerEstimates();
       setEstimates(Array.isArray(data) ? data : data.results || []);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     }
-  };
+  }, []);
 
-  const loadPayments = async () => {
+  const loadPayments = useCallback(async () => {
     try {
       const data = await getCustomerPayments();
       setPayments(Array.isArray(data) ? data : data.results || []);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     }
-  };
+  }, []);
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -260,11 +259,17 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
     ]);
 
     setLoading(false);
-  };
+  }, [loadVehicles, loadServices, loadBookings, loadEstimates, loadPayments]);
 
   useEffect(() => {
-    loadDashboardData();
-  }, []);
+    // Defer the initial request so the effect itself does not synchronously
+    // trigger the loading state update.
+    const timeoutId = window.setTimeout(() => {
+      void loadDashboardData();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [loadDashboardData]);
 
   useEffect(() => {
     const syncDashboardPage = () => {
@@ -280,7 +285,7 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
     };
   }, []);
 
-  const loadTrackingRecords = async () => {
+  const loadTrackingRecords = useCallback(async () => {
     setTrackingLoading(true);
     setError('');
     try {
@@ -291,11 +296,18 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
     } finally {
       setTrackingLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (activePage === 'tracking') loadTrackingRecords();
-  }, [activePage]);
+    if (activePage !== 'tracking') return undefined;
+
+    // Defer the request's loading-state update outside the effect call stack.
+    const timeoutId = window.setTimeout(() => {
+      void loadTrackingRecords();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [activePage, loadTrackingRecords]);
 
 
   const openAddVehicle = () => {
@@ -503,17 +515,11 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
     }
   };
 
-  useEffect(() => {
-    setBookingPage((page) => Math.min(page, Math.max(1, Math.ceil(bookings.length / bookingsPerPage))));
-  }, [bookings.length]);
-
   const firstName = customer.full_name?.trim().split(' ')[0] || 'Customer';
 
   const currentPage = navigation.find(
     (item) => item.id === activePage
   );
-
-  const CurrentPageIcon = currentPage?.icon;
 
   const pendingBookings = bookings.filter(
     (booking) => booking.status === 'pending'
@@ -531,9 +537,11 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
     (a, b) => new Date(b.created_at) - new Date(a.created_at)
   );
   const totalBookingPages = Math.max(1, Math.ceil(sortedBookings.length / bookingsPerPage));
+  // Clamp the displayed page when refreshed data reduces the page count.
+  const currentBookingPage = Math.min(bookingPage, totalBookingPages);
   const paginatedBookings = sortedBookings.slice(
-    (bookingPage - 1) * bookingsPerPage,
-    bookingPage * bookingsPerPage
+    (currentBookingPage - 1) * bookingsPerPage,
+    currentBookingPage * bookingsPerPage
   );
 
   return (
@@ -1045,11 +1053,11 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
 
                 {!loading && sortedBookings.length > bookingsPerPage && (
                   <div className="dashboard-pagination">
-                    <span>Showing {(bookingPage - 1) * bookingsPerPage + 1}–{Math.min(bookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
+                    <span>Showing {(currentBookingPage - 1) * bookingsPerPage + 1}–{Math.min(currentBookingPage * bookingsPerPage, sortedBookings.length)} of {sortedBookings.length}</span>
                     <div>
-                      <button onClick={() => setBookingPage((page) => Math.max(1, page - 1))} disabled={bookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
-                      <strong>Page {bookingPage} of {totalBookingPages}</strong>
-                      <button onClick={() => setBookingPage((page) => Math.min(totalBookingPages, page + 1))} disabled={bookingPage === totalBookingPages} aria-label="Next bookings"><ChevronRight size={17} /></button>
+                      <button onClick={() => setBookingPage((page) => Math.max(1, Math.min(page, totalBookingPages) - 1))} disabled={currentBookingPage === 1} aria-label="Previous bookings"><ChevronLeft size={17} /></button>
+                      <strong>Page {currentBookingPage} of {totalBookingPages}</strong>
+                      <button onClick={() => setBookingPage((page) => Math.min(totalBookingPages, Math.min(page, totalBookingPages) + 1))} disabled={currentBookingPage === totalBookingPages} aria-label="Next bookings"><ChevronRight size={17} /></button>
                     </div>
                   </div>
                 )}
