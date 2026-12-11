@@ -17,6 +17,7 @@ import {
   CircleCheck,
   CheckCircle2,
   Settings2,
+  WalletCards,
 } from 'lucide-react';
 import {
   checkBackendConnection,
@@ -117,6 +118,7 @@ function App() {
   const [services, setServices] = useState([]);
   const [servicesLoading, setServicesLoading] = useState(true);
   const [servicesError, setServicesError] = useState('');
+  const [selectedService, setSelectedService] = useState(null);
   const [contactForm, setContactForm] = useState({ full_name: '', email: '', phone_number: '', subject: '', message: '' });
   const [contactLoading, setContactLoading] = useState(false);
   const [contactError, setContactError] = useState('');
@@ -227,6 +229,23 @@ function App() {
     const timeout = window.setTimeout(() => setAuthSuccess(''), 5000);
     return () => window.clearTimeout(timeout);
   }, [authSuccess]);
+
+  const openServiceDetails = (service) => {
+    setSelectedService(service);
+    setServiceMenu(false);
+    setMobileMenu(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const formatServicePrice = (price) => {
+    const amount = Number(price);
+    if (!Number.isFinite(amount) || amount <= 0) return 'Price confirmed after assessment';
+    return new Intl.NumberFormat('en-KE', {
+      style: 'currency',
+      currency: 'KES',
+      maximumFractionDigits: 0,
+    }).format(amount);
+  };
 
   const updateContactForm = (event) => {
     const { name, value } = event.target;
@@ -437,16 +456,9 @@ function App() {
             {serviceMenu && (
               <div className="dropdown-menu">
                 {services.map((service) => (
-                  <a
-                    href={`#service-${service.id}`}
-                    key={service.id}
-                    onClick={() => {
-                      setServiceMenu(false);
-                      setMobileMenu(false);
-                    }}
-                  >
+                  <button type="button" key={service.id} onClick={() => openServiceDetails(service)}>
                     {service.name}
-                  </a>
+                  </button>
                 ))}
                 {!servicesLoading && services.length === 0 && (
                   <span className="dropdown-empty">No services available</span>
@@ -499,6 +511,70 @@ function App() {
         </div>
       </header>
 
+      {selectedService ? (
+        <section className="service-detail-page" aria-labelledby="service-detail-title">
+          <div className="service-detail-topline">
+            <button type="button" className="service-back-link" onClick={() => setSelectedService(null)}>
+              <ArrowRight size={16} className="back-arrow" /> Back to all services
+            </button>
+            <span>AUTOCARE CONNECT / SERVICE DETAILS</span>
+          </div>
+          <div className="service-detail-layout">
+            <div className="service-detail-copy">
+              <span className="service-detail-eyebrow">SERVICE OVERVIEW</span>
+              <h1 id="service-detail-title">{selectedService.name}</h1>
+              <p className="service-detail-description">
+                {selectedService.description || 'Contact our team to learn more about this service.'}
+              </p>
+              <div className="service-detail-facts">
+                <div className="service-detail-fact">
+                  <span className="service-fact-icon"><WalletCards size={20} /></span>
+                  <span><small>Starting price</small><strong>{formatServicePrice(selectedService.base_price)}</strong></span>
+                </div>
+                <div className="service-detail-fact">
+                  <span className="service-fact-icon"><Clock3 size={20} /></span>
+                  <span><small>Estimated duration</small><strong>{selectedService.estimated_duration_hours ?? 'To be confirmed'} {Number(selectedService.estimated_duration_hours) === 1 ? 'hour' : 'hours'}</strong></span>
+                </div>
+              </div>
+              <div className="service-detail-note">
+                <ShieldCheck size={19} />
+                <p>The displayed price and duration are catalogue estimates. The workshop will confirm the final assessment and estimate for your vehicle.</p>
+              </div>
+              <div className="service-detail-actions">
+                <button type="button" className="primary-cta" onClick={() => openAuth('register')}>
+                  <CalendarDays size={18} /> Book This Service
+                </button>
+                <button type="button" className="service-detail-login" onClick={() => openAuth('login')}>
+                  Already have an account? Sign in
+                </button>
+              </div>
+            </div>
+            <div className="service-detail-visual" aria-hidden="true">
+              <div className="service-detail-visual-orbit orbit-one" />
+              <div className="service-detail-visual-orbit orbit-two" />
+              <div className="service-detail-visual-icon">
+                {(() => {
+                  const serviceIndex = services.findIndex((service) => service.id === selectedService.id);
+                  const DetailIcon = getServiceIcon(Math.max(serviceIndex, 0));
+                  return <DetailIcon size={76} strokeWidth={1.35} />;
+                })()}
+              </div>
+              <span className="service-visual-caption">CARE THAT KEEPS YOU MOVING</span>
+            </div>
+          </div>
+          <div className="service-detail-bottom">
+            <div>
+              <span>NEED MORE INFORMATION?</span>
+              <h2>Let's help you choose the right care.</h2>
+              <p>Our team can answer questions about this service before you make a booking request.</p>
+            </div>
+            <a href="#contact" className="service-detail-contact" onClick={() => setSelectedService(null)}>
+              Contact our team <ArrowRight size={17} />
+            </a>
+          </div>
+        </section>
+      ) : (
+        <>
       <section className="hero-section" id="home">
         <div className="hero-image" />
         <div className="hero-shade" />
@@ -562,10 +638,11 @@ function App() {
               const Icon = getServiceIcon(index);
 
               return (
-                <a
+                <button
+                  type="button"
                   className="showcase-service"
-                  href={`#service-${service.id}`}
                   key={service.id}
+                  onClick={() => openServiceDetails(service)}
                 >
                   <span className="showcase-service-icon"><Icon size={21} /></span>
                   <span className="showcase-service-copy">
@@ -573,7 +650,7 @@ function App() {
                     <small>{service.description}</small>
                   </span>
                   <ArrowRight className="showcase-service-arrow" size={17} />
-                </a>
+                </button>
               );
             })}
           </div>
@@ -630,10 +707,11 @@ function App() {
             const Icon = getServiceIcon(index);
 
             return (
-              <article
+              <button
+                type="button"
                 className="service-preview-item"
-                id={`service-${service.id}`}
                 key={service.id}
+                onClick={() => openServiceDetails(service)}
               >
                 <Icon size={23} />
                 <div>
@@ -641,7 +719,7 @@ function App() {
                   <p>{service.description}</p>
                 </div>
 <ArrowRight className="service-preview-arrow" size={18} aria-hidden="true" />
-              </article>
+              </button>
             );
           })}
         </div>
@@ -711,6 +789,9 @@ function App() {
           <button className="contact-cta" type="submit" disabled={contactLoading}>{contactLoading ? 'Sending enquiry…' : 'Send enquiry'} <ArrowRight size={18} /></button>
         </form>
       </section>
+
+        </>
+      )}
 
       <section className="connection-indicator">
         <span
