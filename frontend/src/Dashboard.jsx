@@ -147,8 +147,20 @@ function getTodayDate() {
   return localDate.toISOString().split('T')[0];
 }
 
+const dashboardPageIds = new Set([
+  ...navigation.map((item) => item.id),
+  'profile',
+]);
+
+function getDashboardPageFromHash() {
+  const match = window.location.hash.match(/^#dashboard\/([^/?#]+)/);
+  const requestedPage = match?.[1];
+
+  return dashboardPageIds.has(requestedPage) ? requestedPage : 'overview';
+}
+
 function Dashboard({ customer, onLogout, onCustomerUpdated }) {
-  const [activePage, setActivePage] = useState('overview');
+  const [activePage, setActivePage] = useState(getDashboardPageFromHash);
   const [vehicles, setVehicles] = useState([]);
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -238,6 +250,20 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
 
   useEffect(() => {
     loadDashboardData();
+  }, []);
+
+  useEffect(() => {
+    const syncDashboardPage = () => {
+      setActivePage(getDashboardPageFromHash());
+    };
+
+    window.addEventListener('popstate', syncDashboardPage);
+    window.addEventListener('hashchange', syncDashboardPage);
+
+    return () => {
+      window.removeEventListener('popstate', syncDashboardPage);
+      window.removeEventListener('hashchange', syncDashboardPage);
+    };
   }, []);
 
   const loadTrackingRecords = async () => {
@@ -349,7 +375,7 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
     setBookingForm(initialBooking);
     setError('');
     setSuccess('');
-    setActivePage('bookings');
+    selectPage('bookings');
     setSelectedBooking(null);
   };
 
@@ -401,6 +427,14 @@ function Dashboard({ customer, onLogout, onCustomerUpdated }) {
   };
 
   const selectPage = (page) => {
+    if (!dashboardPageIds.has(page)) return;
+
+    const nextHash = `#dashboard/${page}`;
+
+    if (window.location.hash !== nextHash) {
+      window.history.pushState({ dashboardPage: page }, '', nextHash);
+    }
+
     setActivePage(page);
     setMobileSidebar(false);
     setError('');
